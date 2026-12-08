@@ -65,7 +65,12 @@ function alertBox(msg){const L=$('list');L.insertAdjacentHTML('afterbegin',`<div
 /* ---------- sync with the tracker (one button: connect, then download) ---------- */
 let busy=false;
 function bset(st,detail){$('bStatus').textContent=st;$('bDetail').textContent=detail||'';}
-function openSync(){$('syncSheet').hidden=false;if(!busy){bset('Sync your tracker','Wake your tracker and keep it next to your phone.');$('bSync').textContent='Connect & download';}}
+function batHtml(p){return`<span class="bat${p<=20?' low':''}"><i><b style="width:${Math.max(2,Math.round(p/100*22))}px"></b></i>${p}%</span>`;}
+function showBattery(){const b=LS.get('fm.bat',null);if(!b){$('batRow').hidden=true;$('homeBat').innerHTML='';return;}
+  const ago=Date.now()-b.t,fresh=ago<5*60*1000,when=fresh?'':(ago<36e5?Math.round(ago/6e4)+' min ago':ago<864e5?Math.round(ago/36e5)+' h ago':Math.round(ago/864e5)+' days ago');
+  $('batRow').hidden=false;$('batRow').innerHTML='Tracker '+batHtml(b.pct)+(when?`<span class="note">· ${when}</span>`:'')+(b.pct<=20?'<span class="note" style="color:var(--hot)">· charge before your next game</span>':'');
+  $('homeBat').innerHTML=batHtml(b.pct);}
+function openSync(){$('syncSheet').hidden=false;showBattery();if(!busy){bset('Sync your tracker','Wake your tracker and keep it next to your phone.');$('bSync').textContent='Connect & download';}}
 $('openSync').addEventListener('click',openSync);
 $('bClose').addEventListener('click',()=>{$('syncSheet').hidden=true;});
 $('syncSheet').addEventListener('click',e=>{if(e.target.id==='syncSheet'&&!busy)$('syncSheet').hidden=true;});
@@ -76,6 +81,7 @@ $('bSync').addEventListener('click',async()=>{
   try{
     bset('Connecting…','Choose your tracker from the list.');
     if(!(BEE.dev&&BEE.dev.gatt.connected))await BEE.connect(false);
+    try{const st=BEE.status(await BEE.request('firmv',{quietMs:1500,stopAfterFirst:true}));if(st&&st.battery!=null){LS.set('fm.bat',{pct:st.battery,t:Date.now()});showBattery();}}catch(e){}
     try{wake=await navigator.wakeLock.request('screen');}catch(e){}
     $('bProgWrap').hidden=false;$('bProg').style.width='5%';
     bset('Downloading…','Keep your tracker next to the phone.');
@@ -282,7 +288,7 @@ function cardColours(c){
 function applyCardColours(){const el=$('pcard'),cc=cardColours(card.photo?card.bg:null);
   for(const k of['b1','b2','b3'])el.style.setProperty('--'+k,cc?cc[k]:'');el.style.setProperty('--ink2',cc?cc.ink:'');}
 function ensureCardColour(){if(!card.photo||card.bg)return;const img=new Image();img.onload=()=>{const S=200,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d');g.drawImage(img,0,0,S,S);card.bg=photoColour(g,S,card.cutout);LS.set('fm.card',card);applyCardColours();};img.src=card.photo;}
-function renderHome(){
+function renderHome(){showBattery();
   const real=sessions.filter(s=>s.summary),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
   applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'CM';

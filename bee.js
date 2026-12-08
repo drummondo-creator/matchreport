@@ -1,7 +1,7 @@
 /* BEE tracker: Bluetooth connection, download and decoding.
    What is known so far (from probing the tracker):
    - Service f0001130-…; write commands (plain text) to …1132, replies arrive as notifications on …1131.
-   - "firmv" -> 10-byte reply (read here as firmware version a.b.c, little-endian).
+   - "firmv" -> 10-byte reply: u32 version, u32 build, u16 battery percent (little-endian).
    - "ubees" -> for each stored session a 30-byte summary record, then (not yet seen) GPS point packets,
      then an end marker: 14 x FF + CRC-16/CCITT-FALSE (little-endian) = FF..FF 21 C3.
    - 30-byte record: bytes 0-3 start time and 14-17 end time (Unix seconds, little-endian);
@@ -45,8 +45,9 @@ const BEE={
       try{await BEE.send(cmd);last=Date.now();}catch(e){clearInterval(iv);BEE.onPacket=null;reject(e);}
     });
   },
-  firmware(packets){const p=packets.map(x=>BEE.unhex(x.h)).find(u=>u.length===10);if(!p)return null;
-    const dv=new DataView(p.buffer);return dv.getUint32(0,true)+'.'+dv.getUint32(4,true)+'.'+dv.getUint16(8,true);},
+  // "firmv" reply (10 bytes): u32 version (2), u32 build (27), u16 battery % (seen 48 then 35 as it drained)
+  status(packets){const p=packets.map(x=>BEE.unhex(x.h)).find(u=>u.length===10);if(!p)return null;
+    const dv=new DataView(p.buffer),bat=dv.getUint16(8,true);return{version:dv.getUint32(0,true)+'.'+dv.getUint32(4,true),battery:bat<=100?bat:null};},
   // split a ubees download into sessions
   decode(packets){
     const sessions=[];let cur=null;

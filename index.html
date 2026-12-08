@@ -109,13 +109,20 @@ nav.tabs button[aria-current=true]{color:var(--you)}
 .bigSync{min-height:64px;font-size:20px;border-radius:14px}
 .syncProg{height:8px;border-radius:5px;background:var(--line);overflow:hidden}
 .syncProg i{display:block;height:100%;width:0;background:var(--you);transition:width .3s}
+.batRow{display:flex;justify-content:center;align-items:center;gap:8px;font:600 16px Barlow,sans-serif}
+.bat{display:inline-flex;align-items:center;gap:6px}
+.bat i{position:relative;display:inline-block;width:30px;height:15px;border:2px solid currentColor;border-radius:4px}
+.bat i::after{content:"";position:absolute;right:-5px;top:3px;width:3px;height:5px;background:currentColor;border-radius:0 2px 2px 0}
+.bat i b{position:absolute;left:1px;top:1px;bottom:1px;border-radius:1px;background:currentColor}
+.bat.low{color:var(--hot)}
+.homeBat{font-size:13px;color:var(--mut);margin-right:10px}
 .syncSt{font:600 20px/1.2 "Barlow Condensed",sans-serif;text-align:center}
 .syncDt{font-size:14px;color:var(--mut);text-align:center;min-height:1.4em}
 </style>
 <main id="vHome" class="wrap" hidden>
   <div class="homeTop">
     <div class="brand">Footy<span>Mate</span></div>
-    <button class="syncBtn" id="openSync" aria-label="Sync tracker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16m0-4a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button>
+    <div style="display:flex;align-items:center"><span class="homeBat" id="homeBat"></span><button class="syncBtn" id="openSync" aria-label="Sync tracker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16m0-4a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div>
   </div>
   <div class="stage">
     <button class="pcard none" id="pcard" aria-label="Edit your player card">
@@ -147,6 +154,7 @@ nav.tabs button[aria-current=true]{color:var(--you)}
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="syH">
     <h3 id="syH" class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden">Sync</h3>
     <div class="syncSt" id="bStatus">Sync your tracker</div>
+    <div class="batRow" id="batRow" hidden></div>
     <div class="syncDt" id="bDetail">Wake your tracker and keep it next to your phone.</div>
     <div class="syncProg" id="bProgWrap" hidden><i id="bProg"></i></div>
     <button class="btn pri bigSync" id="bSync">Connect &amp; download</button>
