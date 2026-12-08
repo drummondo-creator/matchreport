@@ -35,7 +35,7 @@ function renderList(){
   if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
   L.innerHTML=sessions.map(itemHtml).join('')+
-    `<p class="note" style="text-align:center">Games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+    `<p class="note" style="text-align:center">Version 10 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
   bindItems(L);
   $('goSample').addEventListener('click',openSample);
 }
@@ -89,20 +89,22 @@ $('bSync').addEventListener('click',async()=>{
     const dl=await BEE.download((g,n)=>{const kb=g.reduce((a,x)=>a+x.h.length/3,0)/1024;bset('Downloading…',kb.toFixed(0)+' KB received');$('bProg').style.width=Math.min(95,5+g.length/6)+'%';});
     const packets=dl.packets;
     $('bProg').style.width='100%';
-    const all=BEE.decode(packets);
+    const all=BEE.decode(packets),kb=Math.round(packets.reduce((s,x)=>s+x.h.length/3,0)/1024);
     BEE.disconnect();
+    const why=dl.entries+' on tracker · '+kb+' KB received · '+all.filter(x=>x.points.length).length+' with GPS';
+    if(dl.entries&&!all.length){bset('Download didn\'t start',why+'. Wake your tracker and try again.');$('bSync').textContent='Try again';return;}
     // only add sessions we don't already have with points
     const found=all.filter(f=>{const old=sessions.find(x=>x.id==='b'+f.start);return!old||!(old.points&&old.points.length);});
-    if(!found.length){bset('You\'re up to date','No new sessions on your tracker.');$('bSync').textContent='Sync again';}
+    if(!found.length){bset('You\'re up to date','No new sessions ('+why+').');$('bSync').textContent='Sync again';}
     else{
       for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,num:f.num,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:f.packets.map(h=>({t:0,h})),created:Date.now()});
         const old=sessions.find(x=>x.id===s.id);if(old){s.type=old.type;s.rpe=old.rpe;}await saveSession(s);}
       const saved=found.map(f=>sessions.find(x=>x.id==='b'+f.start)).filter(Boolean);
       const bkd=await autoBackup(saved);
-      bset(found.length+' new session'+(found.length>1?'s':''),(bkd?'Backup saved to Downloads. ':'')+'Opening the latest…');
+      bset(found.length+' new session'+(found.length>1?'s':''),why+(bkd?' · backup saved':'')+'. Opening the latest…');
       if(bkd)setTimeout(()=>toast('Backup saved to Downloads'),1000);
       current=sessions.find(x=>x.id==='b'+found[found.length-1].start);flip=false;
-      setTimeout(()=>{$('syncSheet').hidden=true;show('Report');},900);
+      setTimeout(()=>{$('syncSheet').hidden=true;show('Report');},2500);
     }
   }catch(e){
     const msg=/cancel/i.test(e.message)?'No tracker chosen.':/not available/i.test(e.message)?'Open FootyMate in Chrome to sync.':'Couldn\'t reach your tracker. Wake it and try again.';

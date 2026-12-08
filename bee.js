@@ -56,6 +56,7 @@ const BEE={
     const list=await BEE.request('ubees',{quietMs:2500});
     const entries=list.map(p=>BEE.unhex(p.h)).filter(u=>u.length===30);
     if(!entries.length)return{entries:0,packets:[]};
+    await new Promise(r=>setTimeout(r,1200));   // the tracker needs a moment between listing and sending
     let ends=0;
     const packets=await new Promise(async(resolve,reject)=>{
       const got=[];let last=Date.now();
