@@ -246,17 +246,23 @@ const roP=new ResizeObserver(()=>tab==='Report'&&R&&drawPitch());roP.observe($('
 const roT=new ResizeObserver(()=>tab==='Report'&&R&&drawTl());roT.observe($('tl'));
 
 /* ---------- home: player card ---------- */
-let card=LS.get('fm.card',{name:'',pos:'MID',photo:''});
+let card=LS.get('fm.card',{name:'',pos:'CM',photo:''});if({DEF:1,MID:1,FWD:1}[card.pos])card.pos={DEF:'CB',MID:'CM',FWD:'CF'}[card.pos];
 const SIL='<svg class="ph" viewBox="0 0 100 110" fill="currentColor"><circle cx="50" cy="34" r="22"/><path d="M8 110c2-28 20-44 42-44s40 16 42 44z"/></svg>';
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 const lin=(v,a,b,lo,hi)=>Math.round(clamp(lo+(v-a)/(b-a)*(hi-lo),30,99));
+const POS_W={ // weights for PAC, SPR, STA, AGI, PWR, EXP
+  GK:[.15,.1,.1,.35,.1,.2],CB:[.15,.1,.2,.2,.15,.2],LB:[.2,.15,.25,.15,.15,.1],RB:[.2,.15,.25,.15,.15,.1],
+  DM:[.1,.1,.3,.2,.15,.15],CM:[.1,.1,.3,.15,.2,.15],AM:[.15,.15,.2,.25,.15,.1],LM:[.2,.2,.25,.1,.2,.05],RM:[.2,.2,.25,.1,.2,.05],
+  LW:[.3,.25,.1,.2,.1,.05],RW:[.3,.25,.1,.2,.1,.05],SS:[.2,.2,.1,.25,.15,.1],CF:[.25,.25,.05,.2,.15,.1]};
+const POS_LAYOUT=[['','CF',''],['LW','SS','RW'],['LM','AM','RM'],['','CM',''],['','DM',''],['LB','CB','RB'],['','GK','']];
+function posRating(st,p){const w=POS_W[p]||POS_W.CM,k=['PAC','SPR','STA','AGI','PWR','EXP'];return Math.round(k.reduce((a,x,i)=>a+st[x]*w[i],0));}
 function ratings(list){
   const r=list.filter(s=>s.summary).sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
   if(!rec.length)return null;
   const avg=f=>rec.reduce((a,x)=>a+f(x),0)/rec.length;
   const st={PAC:lin(Math.max(...rec.map(x=>x.top)),3.5,7.5,45,95),SPR:lin(avg(x=>x.spr/x.mins*10),0,3,40,95),STA:lin(avg(x=>x.wr),40,110,45,95),
     AGI:lin(avg(x=>(x.acc+x.dec)/x.mins*10),0,10,40,95),PWR:lin(avg(x=>x.hsr/x.mins),0,12,40,95),EXP:Math.round(clamp(50+45*Math.log(r.length)/Math.log(40),50,99))};
-  const ovr=Math.round(Object.values(st).reduce((a,b)=>a+b,0)/6);
+  const ovr=posRating(st,card.pos);
   return{st,ovr,games:r.length,list:r};
 }
 function sampleSet(){if(!sampleHist)openSampleData();return sampleHist.concat([sampleSess]).map((s,i)=>({...s,start:s.summary.start||i}));}
@@ -279,7 +285,7 @@ function ensureCardColour(){if(!card.photo||card.bg)return;const img=new Image()
 function renderHome(){
   const real=sessions.filter(s=>s.summary),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
-  applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'MID';
+  applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'CM';
   $('pcName').textContent=card.name||'Your name';
   $('pcPhoto').classList.toggle('cut',!!(card.photo&&card.cutout));$('pcPhoto').innerHTML=card.photo?`<img alt="" src="${esc(card.photo)}">`:SIL;
   $('pcStats').innerHTML=['PAC','SPR','STA','AGI','PWR','EXP'].map(k=>`<div><b>${R0?R0.st[k]:'–'}</b><span>${k}</span></div>`).join('');
@@ -293,9 +299,13 @@ function renderHome(){
     $('hSync').addEventListener('click',openSync);$('hSample').addEventListener('click',openSample);}
 }
 $('seeAll').addEventListener('click',()=>show('Matches'));
-$('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';$('edPos').value=card.pos||'MID';$('editSheet').hidden=false;$('edName').focus();});
+let edPos='CM',edStats=null;
+function drawPosGrid(){$('edPos').innerHTML=POS_LAYOUT.flat().map(p=>p?`<button type="button" role="radio" aria-checked="${p===edPos}" data-p="${p}">${p}${edStats?`<small>· ${posRating(edStats,p)}</small>`:''}</button>`:'<span></span>').join('');
+  for(const b of $('edPos').querySelectorAll('button'))b.addEventListener('click',()=>{edPos=b.dataset.p;drawPosGrid();});}
+$('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';edPos=card.pos||'CM';
+  const real=sessions.filter(s=>s.summary),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
 $('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
-function closeEdit(){card.name=$('edName').value.trim();card.pos=$('edPos').value;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
+function closeEdit(){card.name=$('edName').value.trim();card.pos=edPos;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
 $('edDone').addEventListener('click',closeEdit);
 $('edNoPhoto').addEventListener('click',()=>{card.photo='';card.cutout=false;card.bg=null;LS.set('fm.card',card);renderHome();});
 $('edPhoto').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;

@@ -96,7 +96,14 @@ nav.tabs button[aria-current=true]{color:var(--you)}
 .edit{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.55);display:grid;place-items:end center}
 .sheet{width:min(560px,100%);background:var(--card);color:var(--ink);border-radius:20px 20px 0 0;padding:20px max(5vw,18px) calc(22px + env(safe-area-inset-bottom));display:grid;gap:14px}
 .sheet h3{margin:0}
+.sheet{max-height:92vh;overflow-y:auto}
+.posGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:12px;border-radius:14px;background:linear-gradient(#2f6b34,#24572a);position:relative}
+.posGrid::before{content:"";position:absolute;inset:6px;border:1.5px solid rgba(255,255,255,.35);border-radius:10px;pointer-events:none}
+.posGrid button{position:relative;min-height:42px;border-radius:999px;border:1.5px solid transparent;background:rgba(0,0,0,.28);color:rgba(255,255,255,.85);font:600 15px Barlow,sans-serif;cursor:pointer}
+.posGrid button[aria-checked=true]{background:#fff;color:#123;border-color:#fff}
+.posGrid button small{font-weight:500;opacity:.7;margin-left:4px}
 .sheet label{display:grid;gap:6px;font-size:14px;color:var(--mut)}
+.sheet label.btn{display:inline-flex;color:var(--ink);font-size:16px}
 .sheet input[type=text]{min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font-size:16px}
 .sheet .rowb{display:flex;flex-wrap:wrap;gap:8px}
 .bigSync{min-height:64px;font-size:20px;border-radius:14px}
@@ -129,7 +136,7 @@ nav.tabs button[aria-current=true]{color:var(--you)}
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="edH">
     <h3 id="edH">Your player card</h3>
     <label>Name on card<input type="text" id="edName" maxlength="18" autocomplete="name"></label>
-    <label>Position<select id="edPos"><option>GK</option><option>DEF</option><option selected>MID</option><option>FWD</option></select></label>
+    <div><div class="note" style="margin-bottom:8px">Preferred position</div><div class="posGrid" id="edPos" role="radiogroup" aria-label="Preferred position"></div></div>
     <div class="rowb"><label class="btn">Choose photo<input type="file" id="edPhoto" accept="image/*"></label><button class="btn" id="edNoPhoto">Remove photo</button></div>
     <p class="note" style="margin:0">Use a head-and-shoulders shot. For the cut-out look, pick a photo with its background removed (a transparent PNG). Everything stays on this phone.</p>
     <div class="rowb"><button class="btn pri" id="edDone">Done</button></div>
