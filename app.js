@@ -14,10 +14,10 @@ const mmss=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart
 const dateStr=t=>{const d=new Date(t*1000);return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});};
 
 /* ---------- tabs ---------- */
-let tab='Matches';
-function show(t){tab=t;for(const v of['Download','Matches','Report'])$('v'+v).hidden=v!==t;
+let tab='Home';
+function show(t){tab=t;for(const v of['Home','Matches','Report'])$('v'+v).hidden=v!==t;
   for(const b of document.querySelectorAll('nav.tabs button'))b.setAttribute('aria-current',b.dataset.tab===t);
-  if(t==='Matches')renderList();if(t==='Report')renderReport();window.scrollTo(0,0);}
+  if(t==='Home')renderHome();if(t==='Matches')renderList();if(t==='Report')renderReport();window.scrollTo(0,0);}
 for(const b of document.querySelectorAll('nav.tabs button'))b.addEventListener('click',()=>show(b.dataset.tab));
 
 /* ---------- sessions ---------- */
@@ -31,25 +31,20 @@ async function resummariseAll(){for(const s of sessions){if(s.points&&s.points.l
 
 function renderList(){
   const L=$('list');
-  if(!sessions.length){L.innerHTML=`<div class="empty"><p>No sessions yet. Download from your BEE, import a GPX or CSV, or look at a sample.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
+  if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
-  L.innerHTML=sessions.map(s=>{
-    const sum=s.summary,pill=!s.points||!s.points.length?(s.noFix?'<span class="pill warn">No GPS fix</span>':'<span class="pill">Waiting for decoder</span>'):'';
-    const right=sum?`<span class="k num">${f2(dist(sum.dist))}<small>${distU()}</small></span>`:`<span class="k num">${s.end&&s.start?Math.round((s.end-s.start)/60):'–'}<small>min</small></span>`;
-    const typ=s.type==='training'?'Training':'Match';
-    return`<button class="item" data-id="${esc(s.id)}"><span><b>${typ}</b>${pill}</span>${right}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}).join('')+
-    `<p class="note" style="text-align:center">Sessions are stored on this device only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
-  for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});
+  L.innerHTML=sessions.map(itemHtml).join('')+
+    `<p class="note" style="text-align:center">Games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+  bindItems(L);
   $('goSample').addEventListener('click',openSample);
 }
-function openSample(){
-  if(!sampleSess){
-    const pts=sample(11,40,1);
-    sampleSess=withSummary({id:'sample',source:'sample',start:pts[0].t,type:'match',rpe:'6',points:pts});
-    sampleHist=[[21,38,.9],[22,42,1],[23,40,.95],[24,45,1.05],[25,36,.85]].map(([sd,mn,ef],i)=>withSummary({id:'s'+sd,source:'sample',rpe:String([5,6,5,7,4][i]),type:'match',points:sample(sd,mn,ef)}));
-  }
-  current=sampleSess;flip=false;show('Report');
-}
+function itemHtml(s){
+    const sum=s.summary,pill=!s.points||!s.points.length?(s.noFix?'<span class="pill warn">No GPS fix</span>':'<span class="pill">Processing</span>'):'';
+    const right=sum?`<span class="k num">${f2(dist(sum.dist))}<small>${distU()}</small></span>`:`<span class="k num">${s.end&&s.start?Math.round((s.end-s.start)/60):'–'}<small>min</small></span>`;
+    const typ=s.type==='training'?'Training':'Match';
+    return`<button class="item" data-id="${esc(s.id)}"><span><b>${typ}</b>${pill}</span>${right}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}
+function bindItems(L){for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});}
+function openSample(){openSampleData();current=sampleSess;flip=false;show('Report');}
 
 /* ---------- import ---------- */
 function parseGpx(txt){const doc=new DOMParser().parseFromString(txt,'application/xml');
@@ -67,45 +62,47 @@ $('file').addEventListener('change',async e=>{const f=e.target.files[0];e.target
   catch(err){alertBox('Could not import that file: '+err.message);}});
 function alertBox(msg){const L=$('list');L.insertAdjacentHTML('afterbegin',`<div class="card" style="margin-top:0;border-color:var(--hot)">${esc(msg)}</div>`);}
 
-/* ---------- download from the BEE ---------- */
+/* ---------- sync with the tracker (one button: connect, then download) ---------- */
 let busy=false;
 function bset(st,detail){$('bStatus').textContent=st;$('bDetail').textContent=detail||'';}
-function connectedUI(on,name){$('bConnect').hidden=on;$('bDownload').hidden=!on;$('bAll').hidden=on;$('bFirm').disabled=!on;
-  if(on)bset('Connected to '+name,'Tap Download to copy your sessions to this phone.');}
-BEE.onDisconnect=()=>{if(!busy){connectedUI(false);bset('Disconnected','Tap Connect to reconnect.');}};
-async function doConnect(all){
-  try{bset('Connecting…','Pick your BEE from the list.');if(all)BEE.forget();const name=await BEE.connect(all);connectedUI(true,name);
-    try{const fw=BEE.firmware(await BEE.request('firmv',{quietMs:1500,stopAfterFirst:true}));if(fw)$('bDev').textContent='Firmware '+fw;}catch(e){}}
-  catch(e){bset('Not connected',/cancel/i.test(e.message)?'No device picked. If your BEE wasn\'t listed, try Show all devices.':e.message);}
-}
-$('bConnect').addEventListener('click',()=>doConnect(false));
-$('bAll').addEventListener('click',()=>doConnect(true));
-$('bFirm').addEventListener('click',async()=>{try{const p=await BEE.request('firmv',{quietMs:1500,stopAfterFirst:true});$('bDev').textContent=p.length?'Reply: '+p[0].h+(BEE.firmware(p)?' (firmware '+BEE.firmware(p)+')':''):'No reply.';}catch(e){$('bDev').textContent=e.message;}});
-$('bDownload').addEventListener('click',async()=>{
-  if(busy)return;busy=true;$('bDownload').disabled=true;$('bProgWrap').hidden=false;$('bProg').style.width='5%';
-  let wake=null;try{wake=await navigator.wakeLock.request('screen');}catch(e){}
+function openSync(){$('syncSheet').hidden=false;if(!busy){bset('Sync your tracker','Wake your tracker and keep it next to your phone.');$('bSync').textContent='Connect & download';}}
+$('openSync').addEventListener('click',openSync);
+$('bClose').addEventListener('click',()=>{$('syncSheet').hidden=true;});
+$('syncSheet').addEventListener('click',e=>{if(e.target.id==='syncSheet'&&!busy)$('syncSheet').hidden=true;});
+BEE.onDisconnect=()=>{};
+$('bSync').addEventListener('click',async()=>{
+  if(busy)return;busy=true;$('bSync').disabled=true;$('bClose').disabled=true;
+  let wake=null;
   try{
-    bset('Downloading…','Keep the BEE next to the phone.');
-    const packets=await BEE.request('ubees',{quietMs:5000,onProgress:g=>{const b=g.reduce((a,x)=>a+x.h.length/3,0);bset('Downloading…',g.length+' packets · '+Math.round(b).toLocaleString()+' bytes');$('bProg').style.width=Math.min(95,5+g.length/4)+'%';}});
+    bset('Connecting…','Choose your tracker from the list.');
+    if(!(BEE.dev&&BEE.dev.gatt.connected))await BEE.connect(false);
+    try{wake=await navigator.wakeLock.request('screen');}catch(e){}
+    $('bProgWrap').hidden=false;$('bProg').style.width='5%';
+    bset('Downloading…','Keep your tracker next to the phone.');
+    const packets=await BEE.request('ubees',{quietMs:5000,onProgress:g=>{const kb=g.reduce((a,x)=>a+x.h.length/3,0)/1024;bset('Downloading…',kb.toFixed(1)+' KB received');$('bProg').style.width=Math.min(95,5+g.length/4)+'%';}});
     $('bProg').style.width='100%';
     const found=BEE.decode(packets);
-    if(!found.length){bset('Nothing new on your BEE','Record a session, then download again.');}
+    BEE.disconnect();
+    if(!found.length){bset('You\'re up to date','No new games on your tracker.');$('bSync').textContent='Sync again';}
     else{
       for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:packets,header:f.header,created:Date.now()});
         const old=sessions.find(x=>x.id===s.id);if(old){s.type=old.type;s.rpe=old.rpe;}await saveSession(s);}
-      bset('Downloaded '+found.length+' session'+(found.length>1?'s':''),'Opening it now.');
-      current=sessions.find(x=>x.id==='b'+found[found.length-1].start);flip=false;setTimeout(()=>show('Report'),700);
+      bset(found.length+' new game'+(found.length>1?'s':''),'Opening your report…');
+      current=sessions.find(x=>x.id==='b'+found[found.length-1].start);flip=false;
+      setTimeout(()=>{$('syncSheet').hidden=true;show('Report');},900);
     }
-  }catch(e){bset('Download failed',e.message+'. Wake the BEE and try again.');}
-  finally{busy=false;$('bDownload').disabled=false;try{wake&&wake.release();}catch(e){}setTimeout(()=>{$('bProgWrap').hidden=true;},1500);}
+  }catch(e){
+    const msg=/cancel/i.test(e.message)?'No tracker chosen.':/not available/i.test(e.message)?'Open FootyMate in Chrome to sync.':'Couldn\'t reach your tracker. Wake it and try again.';
+    bset('Not synced',msg);$('bSync').textContent='Try again';
+  }finally{busy=false;$('bSync').disabled=false;$('bClose').disabled=false;try{wake&&wake.release();}catch(e){}setTimeout(()=>{$('bProgWrap').hidden=true;},1500);}
 });
 
 /* ---------- pending (no GPS points yet) ---------- */
-function rawText(s){return['# BEE raw download','# session start '+new Date(s.start*1000).toISOString()+(s.end?', end '+new Date(s.end*1000).toISOString():''),'# time\tdir\thex']
+function rawText(s){return['# FootyMate raw download','# session start '+new Date(s.start*1000).toISOString()+(s.end?', end '+new Date(s.end*1000).toISOString():''),'# time\tdir\thex']
   .concat((s.raw||[]).map(p=>new Date(p.t).toISOString()+'\trx\t'+p.h)).join('\n');}
-function rawFileName(s){return'bee-session-'+new Date(s.start*1000).toISOString().slice(0,16).replace(/[:T]/g,'-')+'.txt';}
+function rawFileName(s){return'footymate-raw-'+new Date(s.start*1000).toISOString().slice(0,16).replace(/[:T]/g,'-')+'.txt';}
 $('pShare').addEventListener('click',async()=>{const s=current;const file=new File([rawText(s)],rawFileName(s),{type:'text/plain'});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:'BEE raw data'});else saveRaw();}catch(e){}});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:'FootyMate raw data'});else saveRaw();}catch(e){}});
 $('pSave').addEventListener('click',()=>saveRaw());
 function saveRaw(){const s=current,url=URL.createObjectURL(new Blob([rawText(s)],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=rawFileName(s);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
 let delArm=null;
@@ -123,9 +120,9 @@ function renderReport(){
   if(!current)return;
   if(!current.points||!current.points.length){
     $('rPending').hidden=false;$('pMeta').textContent=dateStr(current.start)+(current.end?' · '+Math.round((current.end-current.start)/60)+' min recorded':'');
-    $('pHead').textContent=current.noFix?'The BEE didn\'t get a GPS fix':'Downloaded, waiting for the decoder';
-    $('pText').textContent=current.noFix?'This session was recorded, but the BEE never locked on to satellites, so there are no positions to show. Next time, leave it outside under open sky for a few minutes before starting.'
-      :'The session is saved on this phone with its raw data. The part of the app that turns the BEE\'s packets into GPS points isn\'t finished yet. Share the raw data so it can be decoded; this session will then show as a full report.';
+    $('pHead').textContent=current.noFix?'No GPS signal this time':'Downloaded, still processing';
+    $('pText').textContent=current.noFix?'The game was recorded, but the tracker never locked on to satellites, so there are no positions to show. Next time, leave it outside under open sky for a few minutes before you start.'
+      :'This game is saved on your phone. FootyMate can\'t read the positions in it yet; share the raw data so that part can be finished. The game will then show as a full report.';
     return;}
   $('rBody').hidden=false;$('sampleNote').hidden=current.source!=='sample';
   try{const a=analysePoints(current.points);R=a.R;M=a.M;$('err').textContent='';}catch(e){$('err').textContent=e.message;return;}
@@ -248,7 +245,52 @@ $('tReset').addEventListener('click',async()=>{thr={...DEF};savePrefs();await re
 const roP=new ResizeObserver(()=>tab==='Report'&&R&&drawPitch());roP.observe($('pfig'));
 const roT=new ResizeObserver(()=>tab==='Report'&&R&&drawTl());roT.observe($('tl'));
 
+/* ---------- home: player card ---------- */
+let card=LS.get('fm.card',{name:'',pos:'MID',photo:''});
+const SIL='<svg class="ph" viewBox="0 0 100 110" fill="currentColor"><circle cx="50" cy="34" r="22"/><path d="M8 110c2-28 20-44 42-44s40 16 42 44z"/></svg>';
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+const lin=(v,a,b,lo,hi)=>Math.round(clamp(lo+(v-a)/(b-a)*(hi-lo),30,99));
+function ratings(list){
+  const r=list.filter(s=>s.summary).sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
+  if(!rec.length)return null;
+  const avg=f=>rec.reduce((a,x)=>a+f(x),0)/rec.length;
+  const st={PAC:lin(Math.max(...rec.map(x=>x.top)),3.5,7.5,45,95),SPR:lin(avg(x=>x.spr/x.mins*10),0,3,40,95),STA:lin(avg(x=>x.wr),40,110,45,95),
+    AGI:lin(avg(x=>(x.acc+x.dec)/x.mins*10),0,10,40,95),PWR:lin(avg(x=>x.hsr/x.mins),0,12,40,95),EXP:Math.round(clamp(50+45*Math.log(r.length)/Math.log(40),50,99))};
+  const ovr=Math.round(Object.values(st).reduce((a,b)=>a+b,0)/6);
+  return{st,ovr,games:r.length,list:r};
+}
+function sampleSet(){if(!sampleHist)openSampleData();return sampleHist.concat([sampleSess]).map((s,i)=>({...s,start:s.summary.start||i}));}
+function openSampleData(){if(sampleSess)return;const pts=sample(11,40,1);
+  sampleSess=withSummary({id:'sample',source:'sample',start:pts[0].t,type:'match',rpe:'6',points:pts});
+  sampleHist=[[21,38,.9],[22,42,1],[23,40,.95],[24,45,1.05],[25,36,.85]].map(([sd,mn,ef],i)=>withSummary({id:'s'+sd,source:'sample',rpe:String([5,6,5,7,4][i]),type:'match',points:sample(sd,mn,ef)}));}
+function renderHome(){
+  const real=sessions.filter(s=>s.summary),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
+  const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
+  $('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'MID';
+  $('pcName').textContent=card.name||'Your name';
+  $('pcPhoto').innerHTML=card.photo?`<img alt="" src="${esc(card.photo)}">`:SIL;
+  $('pcStats').innerHTML=['PAC','SPR','STA','AGI','PWR','EXP'].map(k=>`<div><b>${R0?R0.st[k]:'–'}</b><span>${k}</span></div>`).join('');
+  $('pcHint').textContent=isSamp?'Sample ratings until your first game · tap the card to add your name and photo':(!card.name||!card.photo?'Tap the card to add your name and photo':'Ratings use your last 5 games');
+  const L=R0?R0.list:[];const tot=L.reduce((a,s)=>a+s.summary.dist,0),best=L.length?Math.max(...L.map(s=>s.summary.top)):0,spr=L.reduce((a,s)=>a+s.summary.spr,0);
+  $('season').innerHTML=[[L.length,'','Games'],[dist(tot).toFixed(1),distU(),'Distance'],[L.length?f1(spd(best)):'–',spdU(),'Top speed'],[spr,'','Sprints']]
+    .map(([v,u,k])=>`<div><b class="num">${esc(v)}<small>${esc(u)}</small></b><span>${k}${isSamp?' (sample)':''}</span></div>`).join('');
+  const LL=$('lastList');
+  if(sessions.length){LL.innerHTML=itemHtml(sessions[0]);bindItems(LL);}
+  else{LL.innerHTML=`<div class="card" style="margin-top:0"><p class="sub" style="margin:0 0 10px">After a game, tap the sync button at the top to bring it in.</p><div class="rowb"><button class="btn pri" id="hSync">Sync now</button><button class="btn" id="hSample">See a sample report</button></div></div>`;
+    $('hSync').addEventListener('click',openSync);$('hSample').addEventListener('click',openSample);}
+}
+$('seeAll').addEventListener('click',()=>show('Matches'));
+$('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';$('edPos').value=card.pos||'MID';$('editSheet').hidden=false;$('edName').focus();});
+$('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
+function closeEdit(){card.name=$('edName').value.trim();card.pos=$('edPos').value;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
+$('edDone').addEventListener('click',closeEdit);
+$('edNoPhoto').addEventListener('click',()=>{card.photo='';LS.set('fm.card',card);renderHome();});
+$('edPhoto').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  const img=new Image();img.onload=()=>{const S=600,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d'),m=Math.min(img.width,img.height);
+    g.drawImage(img,(img.width-m)/2,Math.max(0,(img.height-m)*0.25),m,m,0,0,S,S);card.photo=cv.toDataURL('image/jpeg',.85);URL.revokeObjectURL(img.src);LS.set('fm.card',card);renderHome();};
+  img.src=URL.createObjectURL(f);});
+
 /* ---------- start ---------- */
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-reload().then(()=>show(sessions.length?'Matches':'Download'));
+reload().then(()=>show('Home'));
 }

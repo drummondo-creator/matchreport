@@ -1,13 +1,13 @@
 {
-  "name": "Match Report",
-  "short_name": "Match Report",
-  "description": "Download sessions from your BEE tracker and see five-a-side match reports.",
+  "name": "FootyMate",
+  "short_name": "FootyMate",
+  "description": "Your five-a-side stats: sync your tracker after a game and see your match report and player card.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b140f",
-  "theme_color": "#1d3f22",
+  "background_color": "#0a140e",
+  "theme_color": "#0a140e",
   "icons": [
     {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
     {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},

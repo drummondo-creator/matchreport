@@ -1,6 +1,6 @@
-# Match Report
+# FootyMate
 
-A small installable web app for a Soccerbee BEE GPS tracker: download sessions over Bluetooth and see five-a-side match reports on your phone. Everything is stored on the phone; nothing is uploaded.
+A small installable web app for a GPS football tracker: download sessions over Bluetooth and see five-a-side match reports on your phone. Everything is stored on the phone; nothing is uploaded.
 
 Open https://drummondo-creator.github.io/matchreport/ in Chrome on Android, then **⋮ → Install app**.
 

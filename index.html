@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1d3f22">
-<title>Match Report</title>
+<meta name="theme-color" content="#0a140e">
+<title>FootyMate</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -44,51 +44,108 @@ nav.tabs button[aria-current=true]{color:var(--you)}
 </head>
 <body>
 
-<!-- DOWNLOAD -->
+<!-- HOME -->
 <style>
-.dl{display:grid;gap:14px;max-width:640px}
-.beeCard{background:#1d3f22;color:#fff;border-radius:18px;padding:20px;display:grid;gap:12px}
-.beeCard .st{font:600 24px/1.2 "Barlow Condensed",sans-serif}
-.beeCard .note{color:rgba(255,255,255,.75)}
-.prog{height:10px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden}
-.prog i{display:block;height:100%;width:0;background:#9be37a;transition:width .3s}
-.rowb{display:flex;flex-wrap:wrap;gap:8px}
-.beeCard .btn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff}
-.beeCard .btn.pri{background:#fff;color:#123;border-color:#fff}
-ol.steps{margin:0;padding-left:20px;color:var(--mut);font-size:15px}
+#vHome{padding-top:0}
+.homeTop{display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) 0 4px}
+.brand{font:700 26px/1 "Barlow Condensed",sans-serif;letter-spacing:.01em}
+.brand span{color:var(--you)}
+.syncBtn{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.syncBtn svg{width:22px;height:22px}
+.stage{position:relative;margin:8px calc(-1 * max(4vw,14px)) 0;padding:26px 0 34px;display:grid;place-items:center;overflow:hidden;
+  background:radial-gradient(120% 70% at 50% 0%,#2c5a33 0%,#13261a 55%,#0a140e 100%)}
+.stage::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 34px,transparent 34px 68px);pointer-events:none}
+.stage::after{content:"";position:absolute;left:-10%;right:-10%;top:-30%;height:60%;background:radial-gradient(closest-side,rgba(255,255,230,.18),transparent);pointer-events:none}
+.pcard{--c1:#f6e27a;--c2:#c9a227;--c3:#8a6a12;--ink2:#2b2108;position:relative;z-index:1;width:min(300px,78vw);aspect-ratio:300/430;color:var(--ink2);cursor:pointer;border:0;padding:0;background:none;font:inherit;text-align:left;
+  filter:drop-shadow(0 18px 30px rgba(0,0,0,.5))}
+.pcard.silver{--c1:#f1f3f5;--c2:#b8c0c8;--c3:#6f7a85;--ink2:#1e252b}
+.pcard.bronze{--c1:#f0c39a;--c2:#b97a45;--c3:#7a4a22;--ink2:#2a1608}
+.pcard.none{--c1:#d9e2db;--c2:#9fb1a4;--c3:#5d7064;--ink2:#17221b}
+.pc-shape{position:absolute;inset:0;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%);background:linear-gradient(160deg,var(--c1) 0%,var(--c2) 55%,var(--c3) 100%)}
+.pc-shape::before{content:"";position:absolute;inset:7px;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%);border:0;background:
+  radial-gradient(90% 55% at 50% 30%,rgba(255,255,255,.55),transparent 70%),
+  repeating-linear-gradient(135deg,rgba(255,255,255,.12) 0 2px,transparent 2px 9px),
+  linear-gradient(160deg,var(--c1),var(--c2))}
+.pc-shine{position:absolute;inset:0;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%);background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.55) 48%,transparent 60%);background-size:250% 100%;background-position:120% 0;animation:shine 2.2s .3s ease-out 1 both}
+@keyframes shine{to{background-position:-60% 0}}
+.pc-rate{position:absolute;left:11%;top:11%;text-align:center;line-height:.9}
+.pc-rate b{display:block;font:700 clamp(44px,13vw,58px)/1 "Barlow Condensed",sans-serif}
+.pc-rate span{font:700 20px "Barlow Condensed",sans-serif;letter-spacing:.04em}
+.pc-photo{position:absolute;left:34%;right:8%;top:8%;height:46%;display:grid;place-items:end center;overflow:hidden;
+  -webkit-mask-image:linear-gradient(#000 68%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 90%,transparent);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(#000 68%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 90%,transparent);mask-composite:intersect}
+.pc-photo img{width:100%;height:100%;object-fit:cover}
+.pc-photo .ph{width:78%;height:88%;opacity:.35}
+.pc-name{position:absolute;left:8%;right:8%;top:55%;text-align:center;font:700 clamp(22px,6.6vw,28px)/1.05 "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.03em;border-bottom:1.5px solid rgba(0,0,0,.25);padding-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-stats{position:absolute;left:14%;right:14%;top:66%;display:grid;grid-template-columns:1fr 1fr;column-gap:18%;row-gap:2px}
+.pc-stats div{display:flex;gap:8px;align-items:baseline;font:600 clamp(17px,5vw,21px)/1.25 "Barlow Condensed",sans-serif}
+.pc-stats b{font-weight:700;min-width:1.6em;text-align:right}
+.pc-stats span{opacity:.8}
+.pc-hint{position:relative;z-index:1;margin-top:14px;color:rgba(255,255,255,.7);font-size:13px;text-align:center}
+.season{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}
+@media(max-width:420px){.season{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.season div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.season b{display:block;font:700 26px/1 "Barlow Condensed",sans-serif}
+.season b small{font-size:14px;color:var(--mut);margin-left:2px}
+.season span{font-size:12px;color:var(--mut)}
+.lastHead{display:flex;justify-content:space-between;align-items:end;margin-top:20px}
+.edit{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.55);display:grid;place-items:end center}
+.sheet{width:min(560px,100%);background:var(--card);color:var(--ink);border-radius:20px 20px 0 0;padding:20px max(5vw,18px) calc(22px + env(safe-area-inset-bottom));display:grid;gap:14px}
+.sheet h3{margin:0}
+.sheet label{display:grid;gap:6px;font-size:14px;color:var(--mut)}
+.sheet input[type=text]{min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font-size:16px}
+.sheet .rowb{display:flex;flex-wrap:wrap;gap:8px}
+.bigSync{min-height:64px;font-size:20px;border-radius:14px}
+.syncProg{height:8px;border-radius:5px;background:var(--line);overflow:hidden}
+.syncProg i{display:block;height:100%;width:0;background:var(--you);transition:width .3s}
+.syncSt{font:600 20px/1.2 "Barlow Condensed",sans-serif;text-align:center}
+.syncDt{font-size:14px;color:var(--mut);text-align:center;min-height:1.4em}
 </style>
-<main id="vDownload" class="wrap" hidden>
-  <div class="top"><h1>Download from your BEE</h1></div>
-  <div class="dl">
-    <div class="beeCard">
-      <div class="st" id="bStatus">Not connected</div>
-      <div class="note" id="bDetail">Wake your BEE, then tap Connect.</div>
-      <div class="prog" id="bProgWrap" hidden><i id="bProg"></i></div>
-      <div class="rowb">
-        <button class="btn pri" id="bConnect">Connect</button>
-        <button class="btn pri" id="bDownload" hidden>Download sessions</button>
-        <button class="btn" id="bAll">Not listed? Show all devices</button>
-      </div>
-    </div>
-    <div class="card" style="margin-top:0">
-      <h3>Before you connect</h3>
-      <ol class="steps">
-        <li>Close the Soccerbee app (or force-stop it), so it doesn't take the BEE first.</li>
-        <li>Make sure Bluetooth and Location are on.</li>
-        <li>Wake the BEE and keep it next to the phone during the download.</li>
-      </ol>
-    </div>
-    <div class="card" style="margin-top:0">
-      <h3>Developer tools</h3>
-      <p class="sub">For decoding the BEE's data. Raw packets from every download are kept with each session.</p>
-      <div class="rowb"><button class="btn" id="bFirm" disabled>Ask firmware version</button></div>
-      <p class="note" id="bDev"></p>
-    </div>
+<main id="vHome" class="wrap" hidden>
+  <div class="homeTop">
+    <div class="brand">Footy<span>Mate</span></div>
+    <button class="syncBtn" id="openSync" aria-label="Sync tracker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16m0-4a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button>
   </div>
+  <div class="stage">
+    <button class="pcard none" id="pcard" aria-label="Edit your player card">
+      <div class="pc-shape"></div><div class="pc-shine"></div>
+      <div class="pc-rate"><b id="pcOvr">–</b><span id="pcPos">MID</span></div>
+      <div class="pc-photo" id="pcPhoto"></div>
+      <div class="pc-name" id="pcName">Your name</div>
+      <div class="pc-stats" id="pcStats"></div>
+    </button>
+    <div class="pc-hint" id="pcHint">Tap the card to add your name and photo</div>
+  </div>
+  <div class="season" id="season"></div>
+  <div class="lastHead"><h3>Latest game</h3><button class="btn" id="seeAll" style="min-height:38px">All matches</button></div>
+  <div class="list" id="lastList"></div>
 </main>
+
+<div class="edit" id="editSheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="edH">
+    <h3 id="edH">Your player card</h3>
+    <label>Name on card<input type="text" id="edName" maxlength="18" autocomplete="name"></label>
+    <label>Position<select id="edPos"><option>GK</option><option>DEF</option><option selected>MID</option><option>FWD</option></select></label>
+    <div class="rowb"><label class="btn">Choose photo<input type="file" id="edPhoto" accept="image/*"></label><button class="btn" id="edNoPhoto">Remove photo</button></div>
+    <p class="note" style="margin:0">Photos work best as a head-and-shoulders shot. Everything stays on this phone.</p>
+    <div class="rowb"><button class="btn pri" id="edDone">Done</button></div>
+  </div>
+</div>
+
+<div class="edit" id="syncSheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="syH">
+    <h3 id="syH" class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden">Sync</h3>
+    <div class="syncSt" id="bStatus">Sync your tracker</div>
+    <div class="syncDt" id="bDetail">Wake your tracker and keep it next to your phone.</div>
+    <div class="syncProg" id="bProgWrap" hidden><i id="bProg"></i></div>
+    <button class="btn pri bigSync" id="bSync">Connect &amp; download</button>
+    <button class="btn" id="bClose">Close</button>
+  </div>
+</div>
 
 <!-- MATCHES -->
 <style>
+.rowb{display:flex;flex-wrap:wrap;gap:8px}
 .list{display:grid;gap:10px;margin-top:10px}
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;cursor:pointer;text-align:left;color:var(--ink);width:100%}
 .item b{font:600 20px/1.2 "Barlow Condensed",sans-serif}
@@ -223,7 +280,7 @@ details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
     </div>
     <details class="card">
       <summary>Pitch, thresholds and this session</summary>
-      <p class="sub">Defaults use the five-a-side values in the Soccerbee app's settings. Soccerbee works out its final numbers on its own servers, so its totals can differ.</p>
+      <p class="sub">Defaults suit five-a-side. Changing them recalculates every game.</p>
       <div class="thr">
         <label>Pitch length (m)<input type="number" step="0.5" id="pL"></label>
         <label>Pitch width (m)<input type="number" step="0.5" id="pW"></label>
@@ -240,7 +297,7 @@ details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 </main>
 
 <nav class="tabs" aria-label="Sections">
-  <button data-tab="Download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 19h14"/></svg>Download</button>
+  <button data-tab="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 20 4v12l-8 6-8-6V4z"/><path d="M8 15h8"/></svg>Home</button>
   <button data-tab="Matches"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Matches</button>
   <button data-tab="Report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M5 12h14M12 3v3M12 18v3"/><circle cx="12" cy="12" r="2.5"/></svg>Report</button>
 </nav>
