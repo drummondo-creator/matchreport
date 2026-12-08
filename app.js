@@ -41,7 +41,7 @@ function renderList(){
 function itemHtml(s){
     const sum=s.summary,pill=!s.points||!s.points.length?(s.noFix?'<span class="pill warn">No GPS fix</span>':'<span class="pill">Processing</span>'):'';
     const right=sum?`<span class="k num">${f2(dist(sum.dist))}<small>${distU()}</small></span>`:`<span class="k num">${s.end&&s.start?Math.round((s.end-s.start)/60):'–'}<small>min</small></span>`;
-    const typ=s.type==='training'?'Training':'Match';
+    const typ=sum&&sum.mode==='route'?'Route':s.type==='training'?'Training':'Match';
     return`<button class="item" data-id="${esc(s.id)}"><span><b>${typ}</b>${pill}</span>${right}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}
 function bindItems(L){for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});}
 function openSample(){openSampleData();current=sampleSess;flip=false;show('Report');}
@@ -85,15 +85,18 @@ $('bSync').addEventListener('click',async()=>{
     try{wake=await navigator.wakeLock.request('screen');}catch(e){}
     $('bProgWrap').hidden=false;$('bProg').style.width='5%';
     bset('Downloading…','Keep your tracker next to the phone.');
-    const packets=await BEE.request('ubees',{quietMs:5000,onProgress:g=>{const kb=g.reduce((a,x)=>a+x.h.length/3,0)/1024;bset('Downloading…',kb.toFixed(1)+' KB received');$('bProg').style.width=Math.min(95,5+g.length/4)+'%';}});
+    const dl=await BEE.download((g,n)=>{const kb=g.reduce((a,x)=>a+x.h.length/3,0)/1024;bset('Downloading…',kb.toFixed(0)+' KB received');$('bProg').style.width=Math.min(95,5+g.length/6)+'%';});
+    const packets=dl.packets;
     $('bProg').style.width='100%';
-    const found=BEE.decode(packets);
+    const all=BEE.decode(packets);
     BEE.disconnect();
-    if(!found.length){bset('You\'re up to date','No new games on your tracker.');$('bSync').textContent='Sync again';}
+    // only add sessions we don't already have with points
+    const found=all.filter(f=>{const old=sessions.find(x=>x.id==='b'+f.start);return!old||!(old.points&&old.points.length);});
+    if(!found.length){bset('You\'re up to date','No new sessions on your tracker.');$('bSync').textContent='Sync again';}
     else{
-      for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:packets,header:f.header,created:Date.now()});
+      for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,num:f.num,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:f.packets.map(h=>({t:0,h})),created:Date.now()});
         const old=sessions.find(x=>x.id===s.id);if(old){s.type=old.type;s.rpe=old.rpe;}await saveSession(s);}
-      bset(found.length+' new game'+(found.length>1?'s':''),'Opening your report…');
+      bset(found.length+' new session'+(found.length>1?'s':''),'Opening the latest…');
       current=sessions.find(x=>x.id==='b'+found[found.length-1].start);flip=false;
       setTimeout(()=>{$('syncSheet').hidden=true;show('Report');},900);
     }
@@ -135,10 +138,11 @@ function renderReport(){
   current.summary=summarise(R,M);
   $('uMi').setAttribute('aria-pressed',units==='mi');$('uKm').setAttribute('aria-pressed',units==='km');
   $('tyM').setAttribute('aria-pressed',current.type!=='training');$('tyT').setAttribute('aria-pressed',current.type==='training');$('rpe').value=current.rpe||'';
-  $('title').textContent=(current.type==='training'?'Training':'Match')+' report';
+  const route=R.mode==='route';$('title').textContent=route?'Route':(current.type==='training'?'Training':'Match')+' report';
+  document.querySelector('.pitchCard .seg').hidden=route;document.querySelector('.score').hidden=route;document.querySelector('.maxbar').hidden=route;document.querySelector('.radarWrap').hidden=route;$('bFlip').hidden=route;document.querySelector('.tagrow .seg').hidden=route;
   const d=new Date(R.start*1000);
-  $('meta').textContent=d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})+' · '+Math.round(M.mins)+' min on the pitch';
-  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.id!==current.id);
+  $('meta').textContent=d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})+' · '+Math.round(M.mins)+(R.mode==='route'?' min recorded':' min on the pitch');
+  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&s.id!==current.id);
   const others=pool.map(s=>ext(s.summary)),me=ext(current.summary),all=others.concat([me]);
   const avg=k=>others.length?others.reduce((a,x)=>a+x[k],0)/others.length:null,best=k=>Math.max(...all.map(x=>x[k]));
   const cmp=(k,v)=>{const a=avg(k);if(a==null||!a)return'';const p=(v/a-1)*100;return`<div class="c ${p>=3?'up':p<=-3?'dn':''}">${p>=0?'+':''}${Math.round(p)}% vs your average</div>`;};
@@ -160,7 +164,7 @@ function renderReport(){
   radar(share,AX.map(([n,k])=>{const a=avg(k),b=best(k);return a!=null&&b>0?a/b:null;}),AX.map(([n,k,fm])=>fm(me[k])));
   splits();zones();sprintTable();drawPitch();drawTl();
   const fl={pL:'L',pW:'W',tHsr:'hsr',tSpr:'spr',tSpr2:'spr2',tAcc:'acc'};for(const id in fl)$(id).value=thr[fl[id]];
-  $('fitNote').textContent=Math.round(R.share*100)+'% of the track was on the pitch';
+  $('fitNote').textContent=R.mode==='route'?'Not on a pitch, so the whole route is shown. Routes don\'t count towards your card.':Math.round(R.share*100)+'% of the track was on the pitch';
   $('bDelete').hidden=current.source==='sample';
 }
 function radar(me,av,labels){
@@ -199,6 +203,7 @@ function pitchBase(g,W,H,X,Y){
 function drawPitch(){
   const cv=$('pc'),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H||!R)return;
   const dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  if(R.mode==='route')return drawRoute(g,W,H);
   const L=thr.L,Wm=thr.W,pad=Math.max(10,W*.045),sc=Math.min((W-2*pad)/Wm,(H-2*pad)/L),ox=(W-Wm*sc)/2,oy=(H-L*sc)/2,X=x=>ox+x*sc,Y=y=>oy+y*sc;
   pitchBase(g,W,H,X,Y);const S=R.S;
   if(view==='heat'){
@@ -221,6 +226,20 @@ function drawPitch(){
       g.beginPath();g.moveTo(X(S[i-1].px),Y(S[i-1].py));g.lineTo(X(s.px),Y(s.py));g.stroke();}
     $('legend').innerHTML='<span><i style="background:rgba(255,255,255,.7)"></i>Walking / jogging</span><span><i style="background:#f5a524"></i>High-speed</span><span><i style="background:#ff5a36"></i>Sprint</span>';
   }
+}
+function drawRoute(g,W,H){
+  const S=R.S,b=R.box,pad=22,sc=Math.min((W-2*pad)/b.w,(H-2*pad)/b.h),ox=(W-b.w*sc)/2,oy=(H-b.h*sc)/2,X=x=>ox+x*sc,Y=y=>oy+y*sc;
+  g.fillStyle='#16261b';g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(255,255,255,.05)';g.lineWidth=1;const step=Math.pow(10,Math.floor(Math.log10(Math.max(b.w,b.h)/3)));
+  for(let x=0;x<=b.w;x+=step){g.beginPath();g.moveTo(X(x),0);g.lineTo(X(x),H);g.stroke();}for(let y=0;y<=b.h;y+=step){g.beginPath();g.moveTo(0,Y(y));g.lineTo(W,Y(y));g.stroke();}
+  g.lineWidth=2.2;g.lineCap='round';
+  for(let i=1;i<S.length;i++){const s=S[i];if(s.seg!==S[i-1].seg)continue;g.strokeStyle=s.v>=thr.spr2?'#ff5a36':s.v>=thr.hsr?'#f5a524':s.v>=2?'#9be37a':'rgba(255,255,255,.55)';
+    g.beginPath();g.moveTo(X(S[i-1].px),Y(S[i-1].py));g.lineTo(X(s.px),Y(s.py));g.stroke();}
+  const dot=(p,c)=>{g.beginPath();g.arc(X(p.px),Y(p.py),6,0,7);g.fillStyle=c;g.fill();g.lineWidth=2;g.strokeStyle='#fff';g.stroke();};
+  dot(S[0],'#2f9e44');dot(S[S.length-1],'#ff5a36');
+  const nice=[10,20,50,100,200,500,1000,2000,5000].find(m=>m*sc>=60)||5000;g.fillStyle='rgba(255,255,255,.85)';g.fillRect(14,H-20,nice*sc,3);
+  g.font='12px Barlow, sans-serif';g.fillText(nice>=1000?nice/1000+' km':nice+' m',14,H-26);g.fillText('N ↑',W-34,22);
+  $('legend').innerHTML='<span><i style="background:#2f9e44"></i>Start</span><span><i style="background:#ff5a36"></i>Finish</span><span><i style="background:rgba(255,255,255,.7)"></i>Walking</span><span><i style="background:#9be37a"></i>Jogging</span><span><i style="background:#f5a524"></i>Fast</span>';
 }
 function drawTl(){
   const s=$('tls'),W=s.clientWidth,H=s.clientHeight;if(!W||!H||!R)return;
@@ -263,7 +282,7 @@ const POS_W={ // weights for PAC, SPR, STA, AGI, PWR, EXP
 const POS_LAYOUT=[['','CF',''],['LW','SS','RW'],['LM','AM','RM'],['','CM',''],['','DM',''],['LB','CB','RB'],['','GK','']];
 function posRating(st,p){const w=POS_W[p]||POS_W.CM,k=['PAC','SPR','STA','AGI','PWR','EXP'];return Math.round(k.reduce((a,x,i)=>a+st[x]*w[i],0));}
 function ratings(list){
-  const r=list.filter(s=>s.summary).sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
+  const r=list.filter(s=>s.summary&&s.summary.mode!=='route').sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
   if(!rec.length)return null;
   const avg=f=>rec.reduce((a,x)=>a+f(x),0)/rec.length;
   const st={PAC:lin(Math.max(...rec.map(x=>x.top)),3.5,7.5,45,95),SPR:lin(avg(x=>x.spr/x.mins*10),0,3,40,95),STA:lin(avg(x=>x.wr),40,110,45,95),
@@ -289,7 +308,7 @@ function applyCardColours(){const el=$('pcard'),cc=cardColours(card.photo?card.b
   for(const k of['b1','b2','b3'])el.style.setProperty('--'+k,cc?cc[k]:'');el.style.setProperty('--ink2',cc?cc.ink:'');}
 function ensureCardColour(){if(!card.photo||card.bg)return;const img=new Image();img.onload=()=>{const S=200,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d');g.drawImage(img,0,0,S,S);card.bg=photoColour(g,S,card.cutout);LS.set('fm.card',card);applyCardColours();};img.src=card.photo;}
 function renderHome(){showBattery();
-  const real=sessions.filter(s=>s.summary),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
+  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
   applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'CM';
   $('pcName').textContent=card.name||'Your name';
@@ -309,7 +328,7 @@ let edPos='CM',edStats=null;
 function drawPosGrid(){$('edPos').innerHTML=POS_LAYOUT.flat().map(p=>p?`<button type="button" role="radio" aria-checked="${p===edPos}" data-p="${p}">${p}${edStats?`<small>· ${posRating(edStats,p)}</small>`:''}</button>`:'<span></span>').join('');
   for(const b of $('edPos').querySelectorAll('button'))b.addEventListener('click',()=>{edPos=b.dataset.p;drawPosGrid();});}
 $('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';edPos=card.pos||'CM';
-  const real=sessions.filter(s=>s.summary),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
+  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
 $('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
 function closeEdit(){card.name=$('edName').value.trim();card.pos=edPos;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
 $('edDone').addEventListener('click',closeEdit);

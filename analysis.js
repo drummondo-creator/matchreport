@@ -32,8 +32,10 @@ function smooth(pts){
   let P=pts.map(p=>({t:p.t,x:(p.lon-lon0)*mLon,y:(p.lat-lat0)*111320}));
   const g=[];for(let i=1;i<P.length;i++)g.push(P[i].t-P[i-1].t);
   const dt=g.slice().sort((a,b)=>a-b)[g.length>>1]||1,h=Math.max(1,Math.round(.5/dt));
-  P=P.filter((p,i)=>{const a=P[i-1],b=P[i+1];if(!a||!b)return true;
-    return!(Math.hypot(p.x-a.x,p.y-a.y)/Math.max(dt,p.t-a.t)>11&&Math.hypot(b.x-p.x,b.y-p.y)/Math.max(dt,b.t-p.t)>11);});
+  // GPS jumps: a step faster than a human can run (over 9 m/s between samples) is a glitch, not movement.
+  // Remove the step from everything after it, so the track stays continuous and no false speed appears.
+  {let ox=0,oy=0;for(let i=1;i<P.length;i++){const a=P[i-1],p=P[i],tt=p.t-a.t;p.x-=ox;p.y-=oy;
+    if(tt>0&&tt<=1.5){const dx=p.x-a.x,dy=p.y-a.y,v=Math.hypot(dx,dy)/tt;if(v>9){const k=1-(9*.5*tt)/Math.hypot(dx,dy);ox+=dx*k;oy+=dy*k;p.x-=dx*k;p.y-=dy*k;}}}}
   const n=P.length,O=[];
   for(let i=0;i<n;i++){let ax=0,ay=0,c=0;for(let j=Math.max(0,i-h);j<=Math.min(n-1,i+h);j++){if(Math.abs(P[j].t-P[i].t)>2)continue;ax+=P[j].x;ay+=P[j].y;c++;}O.push({t:P[i].t,x:ax/c,y:ay/c});}
   for(let i=0;i<n;i++){const a=O[i-1];O[i].v=a&&O[i].t-a.t<5?Math.min(11,Math.hypot(O[i].x-a.x,O[i].y-a.y)/Math.max(1e-3,O[i].t-a.t)):0;}
@@ -106,5 +108,16 @@ function metrics(R){
   const mins=R.play/60||1;
   return{total,hsr,top,z,zt,spr,runs,acc,dec,wr:total/mins,mins};
 }
-function summarise(R,M){return{mins:M.mins,dist:M.total,top:M.top,hsr:M.hsr,spr:M.spr.length,acc:M.acc,dec:M.dec,wr:M.wr,start:R.start};}
-function analysePoints(points){const sm=smooth(points);const fit=fitPitch(sm.O,thr.L,thr.W);const R=build(sm,fit,thr.L,thr.W);return{sm,R,M:metrics(R)};}
+function summarise(R,M){return{mode:R.mode,mins:M.mins,dist:M.total,top:M.top,hsr:M.hsr,spr:M.spr.length,acc:M.acc,dec:M.dec,wr:M.wr,start:R.start};}
+// Not every session is a game on a pitch (a walk, a run). If most of the track doesn't fit the pitch, show the whole route instead.
+function buildRoute(sm){
+  const O=sm.O;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of O){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
+  const S=[];let play=0,seg=-1,last=null;
+  for(const p of O){if(!last||p.t-last.t>30)seg++;else play+=p.t-last.t;
+    S.push({t:p.t,m:play,px:p.x-x0,py:y1-p.y,v:p.vs,a:p.a,seg,d:last&&p.t-last.t<=30?Math.hypot(p.x-last.x,p.y-last.y):0});last=p;}
+  return{S,play,start:S[0].t,segs:seg+1,share:1,mode:'route',box:{w:Math.max(20,x1-x0),h:Math.max(20,y1-y0)}};
+}
+function analysePoints(points){const sm=smooth(points);const fit=fitPitch(sm.O,thr.L,thr.W);
+  let R=null;try{R=build(sm,fit,thr.L,thr.W);}catch(e){}
+  if(!R||fit.share<0.5)R=buildRoute(sm);else R.mode='pitch';
+  return{sm,R,M:metrics(R)};}

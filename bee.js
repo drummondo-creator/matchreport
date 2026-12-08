@@ -2,11 +2,14 @@
    What is known so far (from probing the tracker):
    - Service f0001130-…; write commands (plain text) to …1132, replies arrive as notifications on …1131.
    - "firmv" -> 10-byte reply: u32 version, u32 build, u16 battery percent (little-endian).
-   - "ubees" -> for each stored session a 30-byte summary record, then (not yet seen) GPS point packets,
+   - "ubees" -> list of stored sessions: one 30-byte entry each (start record + end record, see below),
      then an end marker: 14 x FF + CRC-16/CCITT-FALSE (little-endian) = FF..FF 21 C3.
-   - 30-byte record: bytes 0-3 start time and 14-17 end time (Unix seconds, little-endian);
-     bytes 6-9 / 20-23 hold latitudes x1e6 (+90 / -90 when there was no GPS fix). Other bytes unknown.
-   Raw packets are always kept, so sessions can be decoded again when the point format is known. */
+   - "udata", sent straight after "ubees" -> every stored session in turn:
+       16-byte start marker (record with latitude +90), data packets, 16-byte end marker (latitude -90), FF end marker.
+     Data packets are N x 14-byte records + 2 trailing bytes (not a checksum).
+   - Record (14 bytes, little-endian): u32 Unix seconds, u16 milliseconds, i32 latitude x1e6, i32 longitude x1e6.
+     Samples are recorded 5 times a second. In markers, bytes 10-13 hold session info (byte 11 = session number).
+   Sessions are not erased from the tracker by downloading. Raw packets are kept with each session. */
 const BEE={
   SVC:'f0001130-0451-4000-b000-000000000000',
   RX:'f0001131-0451-4000-b000-000000000000',
@@ -48,21 +51,39 @@ const BEE={
   // "firmv" reply (10 bytes): u32 version (2), u32 build (27), u16 battery % (seen 48 then 35 as it drained)
   status(packets){const p=packets.map(x=>BEE.unhex(x.h)).find(u=>u.length===10);if(!p)return null;
     const dv=new DataView(p.buffer),bat=dv.getUint16(8,true);return{version:dv.getUint32(0,true)+'.'+dv.getUint32(4,true),battery:bat<=100?bat:null};},
-  // split a ubees download into sessions
+  // list sessions, then download them all
+  async download(onProgress){
+    const list=await BEE.request('ubees',{quietMs:2500});
+    const entries=list.map(p=>BEE.unhex(p.h)).filter(u=>u.length===30);
+    if(!entries.length)return{entries:0,packets:[]};
+    let ends=0;
+    const packets=await new Promise(async(resolve,reject)=>{
+      const got=[];let last=Date.now();
+      const finish=()=>{clearInterval(iv);BEE.onPacket=null;resolve(got);};
+      BEE.onPacket=u8=>{got.push({t:Date.now(),h:BEE.hex(u8)});last=Date.now();onProgress&&onProgress(got,entries.length);
+        if(BEE.isEnd(u8)&&++ends>=entries.length)finish();};
+      const iv=setInterval(()=>{if(Date.now()-last>6000)finish();},250);
+      try{await BEE.send('udata');last=Date.now();}catch(e){clearInterval(iv);BEE.onPacket=null;reject(e);}
+    });
+    return{entries:entries.length,packets};
+  },
+  // turn a udata stream into sessions with GPS points
   decode(packets){
     const sessions=[];let cur=null;
-    for(const pk of packets){const u=BEE.unhex(pk.h);
-      if(BEE.isEnd(u))break;
-      if(u.length===30){const dv=new DataView(u.buffer);
-        const start=dv.getUint32(0,true),end=dv.getUint32(14,true);
-        if(start>1.5e9&&start<2.5e9){cur={start,end,lat1:dv.getInt32(6,true)/1e6,lat2:dv.getInt32(20,true)/1e6,header:pk.h,packets:[]};sessions.push(cur);continue;}}
-      if(cur)cur.packets.push(pk.h);
+    for(const pk of packets){const u=BEE.unhex(pk.h),dv=new DataView(u.buffer);
+      if(BEE.isEnd(u)){cur=null;continue;}
+      if(u.length===16){const t=dv.getUint32(0,true),lat=dv.getInt32(6,true);
+        if(lat===90000000){cur={start:t,end:null,num:u[11],points:[],packets:[]};sessions.push(cur);}
+        else if(lat===-90000000&&cur){cur.end=t;}
+        if(cur)cur.packets.push(pk.h);continue;}
+      if(!cur||u.length<16||(u.length-2)%14)continue;
+      cur.packets.push(pk.h);
+      for(let i=0;i+14<=u.length-2;i+=14){const t=dv.getUint32(i,true)+dv.getUint16(i+4,true)/1000,lat=dv.getInt32(i+6,true)/1e6,lon=dv.getInt32(i+10,true)/1e6;
+        if(Math.abs(lat)<89.9&&Math.abs(lon)<=180&&!(lat===0&&lon===0))cur.points.push({t,lat,lon});}
     }
-    for(const s of sessions){s.noFix=Math.abs(s.lat1)>=89.9&&Math.abs(s.lat2)>=89.9;s.points=BEE.decodePoints(s);}
+    for(const s of sessions){s.noFix=s.points.length<20;if(!s.end&&s.points.length)s.end=Math.round(s.points[s.points.length-1].t);}
     return sessions;
-  },
-  // TODO: fill in once a session with a GPS fix has been captured and its point packets are understood.
-  decodePoints(session){return[];}
+  }
 };
 
 /* Storage: sessions live in IndexedDB on this device. */
