@@ -67,17 +67,17 @@ nav.tabs button[aria-current=true]{color:var(--you)}
   radial-gradient(90% 55% at 55% 28%,rgba(255,255,255,.16),transparent 70%),
   repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),
   linear-gradient(170deg,var(--b1) 0%,var(--b2) 50%,var(--b3) 100%)}
-.pc-shape::after{content:"";position:absolute;inset:13px;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
+.pc-clip{position:absolute;inset:10px;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%)}
 .pc-shine{position:absolute;inset:0;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%);background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.55) 48%,transparent 60%);background-size:250% 100%;background-position:120% 0;animation:shine 2.2s .3s ease-out 1 both}
 @keyframes shine{to{background-position:-60% 0}}
 .pc-rate{position:absolute;left:11%;top:11%;text-align:center;line-height:.9}
 .pc-rate b{display:block;font:700 clamp(44px,13vw,58px)/1 "Barlow Condensed",sans-serif}
 .pc-rate span{font:700 20px "Barlow Condensed",sans-serif;letter-spacing:.04em}
-.pc-photo{position:absolute;left:26%;right:3%;top:5%;height:52%;display:grid;place-items:end center;overflow:hidden;
+.pc-photo{position:absolute;left:24%;right:0;top:0;height:56%;display:grid;place-items:end center;overflow:hidden;
   -webkit-mask-image:radial-gradient(ellipse 50% 58% at 50% 44%,#000 52%,rgba(0,0,0,.55) 72%,transparent 100%);
   mask-image:radial-gradient(ellipse 50% 58% at 50% 44%,#000 52%,rgba(0,0,0,.55) 72%,transparent 100%)}
 .pc-photo img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;filter:contrast(1.06) saturate(.88) brightness(1.03)}
-.pc-photo.cut{left:22%;right:2%;top:3%;height:54%;-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}
+.pc-photo.cut{left:20%;right:0;top:0;height:56%;-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}
 .pc-photo.cut img{object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 6px 10px rgba(0,0,0,.25)) contrast(1.05)}
 .pc-photo .ph{width:78%;height:88%;opacity:.35}
 .pc-name{position:absolute;left:8%;right:8%;top:55%;text-align:center;font:700 clamp(22px,6.6vw,28px)/1.05 "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.03em;border-bottom:1.5px solid color-mix(in srgb,var(--ink2) 30%,transparent);padding-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -114,7 +114,7 @@ nav.tabs button[aria-current=true]{color:var(--you)}
     <button class="pcard none" id="pcard" aria-label="Edit your player card">
       <div class="pc-shape"></div><div class="pc-shine"></div>
       <div class="pc-rate"><b id="pcOvr">–</b><span id="pcPos">MID</span></div>
-      <div class="pc-photo" id="pcPhoto"></div>
+      <div class="pc-clip"><div class="pc-photo" id="pcPhoto"></div></div>
       <div class="pc-name" id="pcName">Your name</div>
       <div class="pc-stats" id="pcStats"></div>
     </button>
