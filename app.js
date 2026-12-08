@@ -268,9 +268,9 @@ function renderHome(){
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
   $('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'MID';
   $('pcName').textContent=card.name||'Your name';
-  $('pcPhoto').innerHTML=card.photo?`<img alt="" src="${esc(card.photo)}">`:SIL;
+  $('pcPhoto').classList.toggle('cut',!!(card.photo&&card.cutout));$('pcPhoto').innerHTML=card.photo?`<img alt="" src="${esc(card.photo)}">`:SIL;
   $('pcStats').innerHTML=['PAC','SPR','STA','AGI','PWR','EXP'].map(k=>`<div><b>${R0?R0.st[k]:'–'}</b><span>${k}</span></div>`).join('');
-  $('pcHint').textContent=isSamp?'Sample ratings until your first game · tap the card to add your name and photo':(!card.name||!card.photo?'Tap the card to add your name and photo':'Ratings use your last 5 games');
+  $('pcHint').textContent=(isSamp?'Sample ratings until your first game':'Ratings use your last 5 games')+(!card.name||!card.photo?' · tap the card to add your name and photo':'');
   const L=R0?R0.list:[];const tot=L.reduce((a,s)=>a+s.summary.dist,0),best=L.length?Math.max(...L.map(s=>s.summary.top)):0,spr=L.reduce((a,s)=>a+s.summary.spr,0);
   $('season').innerHTML=[[L.length,'','Games'],[dist(tot).toFixed(1),distU(),'Distance'],[L.length?f1(spd(best)):'–',spdU(),'Top speed'],[spr,'','Sprints']]
     .map(([v,u,k])=>`<div><b class="num">${esc(v)}<small>${esc(u)}</small></b><span>${k}${isSamp?' (sample)':''}</span></div>`).join('');
@@ -284,10 +284,12 @@ $('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';$('edPo
 $('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
 function closeEdit(){card.name=$('edName').value.trim();card.pos=$('edPos').value;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
 $('edDone').addEventListener('click',closeEdit);
-$('edNoPhoto').addEventListener('click',()=>{card.photo='';LS.set('fm.card',card);renderHome();});
+$('edNoPhoto').addEventListener('click',()=>{card.photo='';card.cutout=false;LS.set('fm.card',card);renderHome();});
 $('edPhoto').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const img=new Image();img.onload=()=>{const S=600,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d'),m=Math.min(img.width,img.height);
-    g.drawImage(img,(img.width-m)/2,Math.max(0,(img.height-m)*0.25),m,m,0,0,S,S);card.photo=cv.toDataURL('image/jpeg',.85);URL.revokeObjectURL(img.src);LS.set('fm.card',card);renderHome();};
+    g.drawImage(img,(img.width-m)/2,Math.max(0,(img.height-m)*0.25),m,m,0,0,S,S);
+    const px=g.getImageData(0,0,S,S).data;let clear=0;for(let i=3;i<px.length;i+=16)if(px[i]<200)clear++;
+    card.cutout=clear/(px.length/16)>0.08;card.photo=card.cutout?cv.toDataURL('image/png'):cv.toDataURL('image/jpeg',.85);URL.revokeObjectURL(img.src);LS.set('fm.card',card);renderHome();};
   img.src=URL.createObjectURL(f);});
 
 /* ---------- start ---------- */
