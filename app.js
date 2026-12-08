@@ -263,10 +263,23 @@ function sampleSet(){if(!sampleHist)openSampleData();return sampleHist.concat([s
 function openSampleData(){if(sampleSess)return;const pts=sample(11,40,1);
   sampleSess=withSummary({id:'sample',source:'sample',start:pts[0].t,type:'match',rpe:'6',points:pts});
   sampleHist=[[21,38,.9],[22,42,1],[23,40,.95],[24,45,1.05],[25,36,.85]].map(([sd,mn,ef],i)=>withSummary({id:'s'+sd,source:'sample',rpe:String([5,6,5,7,4][i]),type:'match',points:sample(sd,mn,ef)}));}
+function photoColour(g,S,cut){
+  const d=g.getImageData(0,0,S,S).data,rs=[],gs=[],bs=[];
+  for(let y=0;y<S;y+=4)for(let x=0;x<S;x+=4){const i=(y*S+x)*4,edge=x<S*.08||x>S*.92||y<S*.08;
+    if(cut?d[i+3]>200:edge&&y<S*.75){rs.push(d[i]);gs.push(d[i+1]);bs.push(d[i+2]);}}
+  if(!rs.length)return null;const med=a=>a.sort((p,q)=>p-q)[a.length>>1],c=[med(rs),med(gs),med(bs)];return cut?c.map(v=>Math.round(v*.5)):c;}
+function cardColours(c){
+  if(!c)return null;const mix=(k)=>c.map(v=>Math.round(k>0?v+(255-v)*k:v*(1+k)));
+  const hex=a=>'#'+a.map(v=>Math.max(0,Math.min(255,v)).toString(16).padStart(2,'0')).join('');
+  const lum=(0.2126*c[0]+0.7152*c[1]+0.0722*c[2])/255;
+  return{b1:hex(mix(.18)),b2:hex(c),b3:hex(mix(-.45)),ink:lum>0.55?'#15130f':'#ffffff'};}
+function applyCardColours(){const el=$('pcard'),cc=cardColours(card.photo?card.bg:null);
+  for(const k of['b1','b2','b3'])el.style.setProperty('--'+k,cc?cc[k]:'');el.style.setProperty('--ink2',cc?cc.ink:'');}
+function ensureCardColour(){if(!card.photo||card.bg)return;const img=new Image();img.onload=()=>{const S=200,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d');g.drawImage(img,0,0,S,S);card.bg=photoColour(g,S,card.cutout);LS.set('fm.card',card);applyCardColours();};img.src=card.photo;}
 function renderHome(){
   const real=sessions.filter(s=>s.summary),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
-  $('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'MID';
+  applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'MID';
   $('pcName').textContent=card.name||'Your name';
   $('pcPhoto').classList.toggle('cut',!!(card.photo&&card.cutout));$('pcPhoto').innerHTML=card.photo?`<img alt="" src="${esc(card.photo)}">`:SIL;
   $('pcStats').innerHTML=['PAC','SPR','STA','AGI','PWR','EXP'].map(k=>`<div><b>${R0?R0.st[k]:'–'}</b><span>${k}</span></div>`).join('');
@@ -284,12 +297,12 @@ $('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';$('edPo
 $('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
 function closeEdit(){card.name=$('edName').value.trim();card.pos=$('edPos').value;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
 $('edDone').addEventListener('click',closeEdit);
-$('edNoPhoto').addEventListener('click',()=>{card.photo='';card.cutout=false;LS.set('fm.card',card);renderHome();});
+$('edNoPhoto').addEventListener('click',()=>{card.photo='';card.cutout=false;card.bg=null;LS.set('fm.card',card);renderHome();});
 $('edPhoto').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const img=new Image();img.onload=()=>{const S=600,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d'),m=Math.min(img.width,img.height);
     g.drawImage(img,(img.width-m)/2,Math.max(0,(img.height-m)*0.25),m,m,0,0,S,S);
     const px=g.getImageData(0,0,S,S).data;let clear=0;for(let i=3;i<px.length;i+=16)if(px[i]<200)clear++;
-    card.cutout=clear/(px.length/16)>0.08;card.photo=card.cutout?cv.toDataURL('image/png'):cv.toDataURL('image/jpeg',.85);URL.revokeObjectURL(img.src);LS.set('fm.card',card);renderHome();};
+    card.cutout=clear/(px.length/16)>0.08;card.bg=photoColour(g,S,card.cutout);card.photo=card.cutout?cv.toDataURL('image/png'):cv.toDataURL('image/jpeg',.85);URL.revokeObjectURL(img.src);LS.set('fm.card',card);renderHome();};
   img.src=URL.createObjectURL(f);});
 
 /* ---------- start ---------- */
