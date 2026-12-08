@@ -30,6 +30,7 @@ function withSummary(s){
 async function resummariseAll(){for(const s of sessions){if(s.points&&s.points.length){withSummary(s);await DB.put(s);}}await reload();}
 
 function renderList(){
+  bkStatus();
   const L=$('list');
   if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
@@ -96,7 +97,10 @@ $('bSync').addEventListener('click',async()=>{
     else{
       for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,num:f.num,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:f.packets.map(h=>({t:0,h})),created:Date.now()});
         const old=sessions.find(x=>x.id===s.id);if(old){s.type=old.type;s.rpe=old.rpe;}await saveSession(s);}
-      bset(found.length+' new session'+(found.length>1?'s':''),'Opening the latest…');
+      const saved=found.map(f=>sessions.find(x=>x.id==='b'+f.start)).filter(Boolean);
+      const bkd=await autoBackup(saved);
+      bset(found.length+' new session'+(found.length>1?'s':''),(bkd?'Backup saved to Downloads. ':'')+'Opening the latest…');
+      if(bkd)setTimeout(()=>toast('Backup saved to Downloads'),1000);
       current=sessions.find(x=>x.id==='b'+found[found.length-1].start);flip=false;
       setTimeout(()=>{$('syncSheet').hidden=true;show('Report');},900);
     }
@@ -270,6 +274,41 @@ $('tReset').addEventListener('click',async()=>{thr={...DEF};savePrefs();await re
 const roP=new ResizeObserver(()=>tab==='Report'&&R&&drawPitch());roP.observe($('pfig'));
 const roT=new ResizeObserver(()=>tab==='Report'&&R&&drawTl());roT.observe($('tl'));
 
+/* ---------- backups: gzip JSON files in Downloads ---------- */
+function toast(msg){const t=$('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true;},4000);}
+const packPts=pts=>{const t0=pts[0].t;return{t0,p:pts.map(p=>[Math.round((p.t-t0)*1000),Math.round(p.lat*1e6),Math.round(p.lon*1e6)])};};
+const unpackPts=o=>o.p.map(([d,la,lo])=>({t:o.t0+d/1000,lat:la/1e6,lon:lo/1e6}));
+async function gz(text){if(!window.CompressionStream)return new Blob([text],{type:'application/json'});
+  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();}
+async function ungz(file){const head=new Uint8Array(await file.slice(0,2).arrayBuffer());
+  if(head[0]===0x1f&&head[1]===0x8b)return new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();return file.text();}
+async function makeBackup(list,withCard){
+  const data={app:'FootyMate',version:1,saved:new Date().toISOString(),
+    card:withCard?card:undefined,
+    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
+      pts:s.points&&s.points.length?packPts(s.points):null}))};
+  return gz(JSON.stringify(data));
+}
+function saveBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes());};
+async function autoBackup(list){if(!LS.get('fm.autoBk',true)||!list.length)return false;
+  try{saveBlob(await makeBackup(list,true),'footymate-'+stamp()+'.footymate');LS.set('fm.lastBk',Date.now());return true;}catch(e){return false;}}
+$('autoBk').checked=LS.get('fm.autoBk',true);
+$('autoBk').addEventListener('change',e=>LS.set('fm.autoBk',e.target.checked));
+$('bkAll').addEventListener('click',async()=>{const real=sessions.filter(s=>s.source!=='sample');
+  if(!real.length){$('bkNote').textContent='Nothing to back up yet.';return;}
+  saveBlob(await makeBackup(real,true),'footymate-full-'+stamp()+'.footymate');LS.set('fm.lastBk',Date.now());
+  $('bkNote').textContent='Saved a full backup of '+real.length+' session'+(real.length>1?'s':'')+' to Downloads.';});
+$('bkIn').addEventListener('change',async e=>{const files=[...e.target.files];e.target.value='';let added=0,cardBack=false,bad=0;
+  for(const f of files){try{const d=JSON.parse(await ungz(f));if(d.app!=='FootyMate'||!Array.isArray(d.sessions))throw 0;
+    for(const x of d.sessions){const old=sessions.find(s=>s.id===x.id);if(old&&old.points&&old.points.length)continue;
+      const s={...x,points:x.pts?unpackPts(x.pts):[],raw:[]};delete s.pts;withSummary(s);await DB.put(s);added++;}
+    if(d.card&&!card.name&&!card.photo){card={...card,...d.card};LS.set('fm.card',card);cardBack=true;}}
+  catch(err){bad++;}}
+  await reload();renderList();
+  $('bkNote').textContent=(added?'Restored '+added+' session'+(added>1?'s':''):'No new sessions in '+(files.length>1?'those files':'that file'))+(cardBack?' and your player card':'')+'.'+(bad?' '+bad+' file'+(bad>1?'s were':' was')+' not a FootyMate backup.':'');});
+function bkStatus(){const t=LS.get('fm.lastBk',null);$('bkNote').textContent=t?'Last backup: '+new Date(t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'.':'No backups saved yet.';}
+
 /* ---------- home: player card ---------- */
 let card=LS.get('fm.card',{name:'',pos:'CM',photo:''});if({DEF:1,MID:1,FWD:1}[card.pos])card.pos={DEF:'CB',MID:'CM',FWD:'CF'}[card.pos];
 const SIL='<svg class="ph" viewBox="0 0 100 110" fill="currentColor"><circle cx="50" cy="34" r="22"/><path d="M8 110c2-28 20-44 42-44s40 16 42 44z"/></svg>';
@@ -341,6 +380,7 @@ $('edPhoto').addEventListener('change',e=>{const f=e.target.files[0];e.target.va
   img.src=URL.createObjectURL(f);});
 
 /* ---------- start ---------- */
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 reload().then(()=>show('Home'));
 }

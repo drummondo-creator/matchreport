@@ -174,6 +174,9 @@ nav.tabs button[aria-current=true]{color:var(--you)}
 .pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px;background:var(--line);color:var(--ink)}
 .pill.warn{background:#ffe1d6;color:#8a2a0e}
 .empty{text-align:center;padding:40px 10px;color:var(--mut)}
+.tgl{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}
+.tgl input{width:22px;height:22px;accent-color:var(--you)}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 </style>
 <main id="vMatches" class="wrap" hidden>
   <div class="top" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:end">
@@ -183,6 +186,13 @@ nav.tabs button[aria-current=true]{color:var(--you)}
     </div>
   </div>
   <div class="list" id="list"></div>
+  <div class="card" id="backupCard">
+    <h3>Backups</h3>
+    <p class="sub">Backups are saved to your phone's Downloads folder. Keep them somewhere safe, like Google Drive, to move your games to a new phone.</p>
+    <label class="tgl"><input type="checkbox" id="autoBk" checked> Save new games to a backup file after each sync</label>
+    <div class="rowb" style="margin-top:12px"><button class="btn" id="bkAll">Save full backup</button><label class="btn">Restore from backup<input type="file" id="bkIn" accept=".footymate,.gz,.json,application/gzip,application/json" multiple></label></div>
+    <p class="note" id="bkNote" style="margin:10px 0 0"></p>
+  </div>
 </main>
 
 <!-- REPORT -->
@@ -315,6 +325,7 @@ details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
   </div>
 </main>
 
+<div class="toast" id="toast" hidden></div>
 <nav class="tabs" aria-label="Sections">
   <button data-tab="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 20 4v12l-8 6-8-6V4z"/><path d="M8 15h8"/></svg>Home</button>
   <button data-tab="Matches"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Matches</button>
