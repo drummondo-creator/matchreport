@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d3f22">
+<title>Match Report</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a pro analyst's post-match sheet in your pocket. IDEA: every game lands on the same five-a-side pitch.
+   PICTURE: portrait pitch with heatmap / runs / route. COLOUR: turf greens, chalk white, coral sprints, amber fast runs.
+   TYPE: Barlow Condensed figures, Barlow text. LAYOUT: three tabs (Download, Matches, Report) with a bottom bar. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f1,#0b140f);--card:light-dark(#fff,#132019);--ink:light-dark(#13211a,#ecf3ee);--mut:light-dark(#5e6e64,#90a397);--line:light-dark(#dfe6e0,#243329);--turf2:#3b7a3c;--hot:#ff5a36;--hsr:#f5a524;--jog:#7cc4a0;--you:#2f9e44;--avg:#6c8cff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+.wrap{max-width:1240px;margin:auto;padding:0 max(4vw,14px)}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+[hidden]{display:none!important}
+h1{font:700 clamp(32px,5vw,46px)/1.05 "Barlow Condensed",sans-serif;margin:0;text-wrap:balance}
+h3{font:600 22px/1.15 "Barlow Condensed",sans-serif;margin:0 0 4px}
+.sub{color:var(--mut);font-size:14px;margin:0 0 10px}
+.note{font-size:13px;color:var(--mut)}
+.btn{position:relative;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.pri{background:var(--you);border-color:var(--you);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg button{min-height:44px;padding:0 13px;border:0;background:none;color:var(--ink);cursor:pointer;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}
+.top{padding:calc(16px + env(safe-area-inset-top)) 0 6px}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav.tabs button{min-height:62px;border:0;background:none;color:var(--mut);font-weight:600;font-size:14px;cursor:pointer;display:grid;place-items:center;gap:2px;padding:6px 0}
+nav.tabs button svg{width:24px;height:24px}
+nav.tabs button[aria-current=true]{color:var(--you)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- DOWNLOAD -->
+<style>
+.dl{display:grid;gap:14px;max-width:640px}
+.beeCard{background:#1d3f22;color:#fff;border-radius:18px;padding:20px;display:grid;gap:12px}
+.beeCard .st{font:600 24px/1.2 "Barlow Condensed",sans-serif}
+.beeCard .note{color:rgba(255,255,255,.75)}
+.prog{height:10px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:#9be37a;transition:width .3s}
+.rowb{display:flex;flex-wrap:wrap;gap:8px}
+.beeCard .btn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff}
+.beeCard .btn.pri{background:#fff;color:#123;border-color:#fff}
+ol.steps{margin:0;padding-left:20px;color:var(--mut);font-size:15px}
+</style>
+<main id="vDownload" class="wrap" hidden>
+  <div class="top"><h1>Download from your BEE</h1></div>
+  <div class="dl">
+    <div class="beeCard">
+      <div class="st" id="bStatus">Not connected</div>
+      <div class="note" id="bDetail">Wake your BEE, then tap Connect.</div>
+      <div class="prog" id="bProgWrap" hidden><i id="bProg"></i></div>
+      <div class="rowb">
+        <button class="btn pri" id="bConnect">Connect</button>
+        <button class="btn pri" id="bDownload" hidden>Download sessions</button>
+        <button class="btn" id="bAll">Not listed? Show all devices</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:0">
+      <h3>Before you connect</h3>
+      <ol class="steps">
+        <li>Close the Soccerbee app (or force-stop it), so it doesn't take the BEE first.</li>
+        <li>Make sure Bluetooth and Location are on.</li>
+        <li>Wake the BEE and keep it next to the phone during the download.</li>
+      </ol>
+    </div>
+    <div class="card" style="margin-top:0">
+      <h3>Developer tools</h3>
+      <p class="sub">For decoding the BEE's data. Raw packets from every download are kept with each session.</p>
+      <div class="rowb"><button class="btn" id="bFirm" disabled>Ask firmware version</button></div>
+      <p class="note" id="bDev"></p>
+    </div>
+  </div>
+</main>
+
+<!-- MATCHES -->
+<style>
+.list{display:grid;gap:10px;margin-top:10px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;cursor:pointer;text-align:left;color:var(--ink);width:100%}
+.item b{font:600 20px/1.2 "Barlow Condensed",sans-serif}
+.item .m{color:var(--mut);font-size:14px}
+.item .k{grid-row:1/3;grid-column:2;text-align:right;font:700 24px/1 "Barlow Condensed",sans-serif}
+.item .k small{display:block;font:500 13px Barlow,sans-serif;color:var(--mut)}
+.pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px;background:var(--line);color:var(--ink)}
+.pill.warn{background:#ffe1d6;color:#8a2a0e}
+.empty{text-align:center;padding:40px 10px;color:var(--mut)}
+</style>
+<main id="vMatches" class="wrap" hidden>
+  <div class="top" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:end">
+    <h1>Matches</h1>
+    <div class="rowb">
+      <label class="btn">Import GPX / CSV<input type="file" id="file" accept=".gpx,.csv,.txt"></label>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+</main>
+
+<!-- REPORT -->
+<style>
+.rhead{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.meta{color:var(--mut);margin-top:4px}
+.tagrow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:10px 0 4px}
+.tagrow label{font-size:14px;color:var(--mut);display:flex;gap:8px;align-items:center}
+select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;font-size:16px}
+.hero{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:16px;align-items:start;margin-top:12px}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.pitchCard{background:#1d3f22;border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.pitchCard .seg{align-self:center;background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.22)}
+.pitchCard .seg button{color:#fff}
+.pitchCard .seg button[aria-pressed=true]{background:#fff;color:#123}
+.pfig{position:relative;width:100%;max-width:440px;margin:auto;aspect-ratio:25/37}
+.pfig canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}
+.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;color:#fff;font-size:13px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.pfoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;color:rgba(255,255,255,.75);font-size:13px}
+.pfoot button{min-height:40px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;cursor:pointer;font-weight:600}
+.side{display:grid;gap:12px}
+.score{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;background:var(--ink);color:var(--bg);border-radius:18px;padding:16px 18px}
+.ring{width:110px;height:110px}
+.hl b{display:inline-block;background:var(--you);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;margin-bottom:6px}
+.hl h2{font:700 26px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px;color:inherit}
+.hl p{margin:0;opacity:.75;font-size:15px}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:480px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.tile .v{font-size:clamp(28px,3.6vw,36px);font-weight:700;line-height:1}
+.tile .v small{font-size:16px;font-weight:600;color:var(--mut);margin-left:3px}
+.tile .k{font-size:13px;color:var(--mut);margin-top:6px}
+.tile .c{font-size:12px;margin-top:3px;color:var(--mut)}
+.up{color:var(--you)!important}.dn{color:var(--hot)!important}
+.maxbar{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.maxbar .row{display:flex;justify-content:space-between;font-size:14px;color:var(--mut)}
+.maxbar .t{height:10px;border-radius:6px;background:var(--line);margin:8px 0 4px;overflow:hidden}
+.maxbar .t i{display:block;height:100%;background:var(--you);border-radius:6px}
+.fig{position:relative;min-height:240px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.radarWrap{display:grid;justify-items:center}
+#radar{width:100%;max-width:360px;aspect-ratio:1}
+.rleg{display:flex;gap:16px;font-size:13px;color:var(--mut);flex-wrap:wrap;justify-content:center}
+.rleg i{display:inline-block;width:18px;height:3px;vertical-align:4px;margin-right:6px}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:4.6em minmax(0,1fr) 4.4em;gap:8px;align-items:center;font-size:14px}
+.bar .t{height:18px;border-radius:5px;background:var(--line);overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--turf2)}
+.bar .n{text-align:right;white-space:nowrap}
+.zone{display:flex;height:34px;border-radius:8px;overflow:hidden;margin:6px 0 12px}
+.zone i{display:block;height:100%}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mut);font-size:13px}
+details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.thr{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;margin-top:6px}
+.thr label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.thr input{width:110px;min-height:44px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+.pending{max-width:640px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<main id="vReport" class="wrap" hidden>
+  <div id="rNone" class="empty" hidden>Pick a match from the Matches tab.</div>
+  <div id="rPending" class="pending" hidden>
+    <div class="top"><h1 id="pTitle">Session downloaded</h1><div class="meta" id="pMeta"></div></div>
+    <div class="card"><h3 id="pHead"></h3><p class="sub" id="pText"></p>
+      <div class="rowb"><button class="btn pri" id="pShare">Share raw data</button><button class="btn" id="pSave">Save raw data file</button><button class="btn" id="pDel">Delete session</button></div></div>
+  </div>
+  <div id="rBody" hidden>
+    <div class="top rhead">
+      <div><h1 id="title">Match report</h1><div class="meta" id="meta"></div></div>
+      <div class="seg" role="group" aria-label="Units"><button id="uMi" aria-pressed="true">mph · miles</button><button id="uKm" aria-pressed="false">km/h · km</button></div>
+    </div>
+    <div class="tagrow">
+      <div class="seg" role="group" aria-label="Session type"><button id="tyM" aria-pressed="true">Match</button><button id="tyT" aria-pressed="false">Training</button></div>
+      <label>Effort (RPE)<select id="rpe"><option value="">–</option></select></label>
+      <span class="note" id="sampleNote">Sample data: a simulated game, compared with sample past games.</span>
+    </div>
+    <div id="err" class="note" style="color:var(--hot)"></div>
+    <section class="hero">
+      <div class="pitchCard">
+        <div class="seg" role="group" aria-label="Pitch view"><button data-v="heat" aria-pressed="true">Heatmap</button><button data-v="runs" aria-pressed="false">Runs</button><button data-v="route" aria-pressed="false">Route</button></div>
+        <div class="pfig" id="pfig"><canvas id="pc"></canvas></div>
+        <div class="legend" id="legend"></div>
+        <div class="pfoot"><span id="fitNote"></span><button id="bFlip">Swap ends</button></div>
+      </div>
+      <div class="side">
+        <div class="score">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="12"/><circle id="ringArc" cx="60" cy="60" r="50" fill="none" stroke="var(--you)" stroke-width="12" stroke-linecap="round" transform="rotate(-90 60 60)" stroke-dasharray="0 400"/><text id="ringTxt" x="60" y="68" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="40" fill="currentColor"></text></svg>
+          <div class="hl"><b>Highlight</b><h2 id="hlT"></h2><p id="hlP"></p></div>
+        </div>
+        <div class="board" id="board"></div>
+        <div class="maxbar"><div class="row"><span>Top speed vs your best</span><span class="num" id="mxPct"></span></div><div class="t"><i id="mxBar"></i></div><div class="row"><span id="mxBest"></span></div></div>
+      </div>
+    </section>
+    <div class="two">
+      <div class="card radarWrap">
+        <h3 style="justify-self:start">This match against your own record</h3>
+        <p class="sub" style="justify-self:start" id="radarSub"></p>
+        <svg id="radar" viewBox="-70 -10 500 390"></svg>
+        <div class="rleg"><span><i style="background:var(--you)"></i>This match</span><span><i style="background:var(--avg)"></i>Your average</span></div>
+      </div>
+      <div class="card"><h3>Speed zones</h3><p class="sub">Share of distance covered in each zone.</p><div class="zone" id="zoneBar"></div>
+        <table><thead><tr><th>Zone</th><th>Speed</th><th>Time</th><th>Distance</th></tr></thead><tbody id="zoneTb"></tbody></table></div>
+    </div>
+    <div class="card"><h3>Speed through the match</h3><p class="sub">5-second average speed. Shaded bands are high-speed running and sprint zones; dots mark sprints.</p><div class="fig" id="tl"><svg id="tls"></svg></div></div>
+    <div class="two">
+      <div class="card"><h3>Distance per 5 minutes</h3><p class="sub" id="splitSub"></p><div class="bars" id="splits"></div></div>
+      <div class="card"><h3>Sprints</h3><p class="sub" id="spSub"></p><div style="overflow-x:auto;max-height:340px"><table><thead><tr><th>#</th><th>Time</th><th>Length</th><th>Top speed</th><th>Distance</th></tr></thead><tbody id="spTb"></tbody></table></div></div>
+    </div>
+    <details class="card">
+      <summary>Pitch, thresholds and this session</summary>
+      <p class="sub">Defaults use the five-a-side values in the Soccerbee app's settings. Soccerbee works out its final numbers on its own servers, so its totals can differ.</p>
+      <div class="thr">
+        <label>Pitch length (m)<input type="number" step="0.5" id="pL"></label>
+        <label>Pitch width (m)<input type="number" step="0.5" id="pW"></label>
+        <label>High-speed running from (m/s)<input type="number" step="0.1" id="tHsr"></label>
+        <label>Sprint starts at (m/s)<input type="number" step="0.1" id="tSpr"></label>
+        <label>Sprint must reach (m/s)<input type="number" step="0.1" id="tSpr2"></label>
+        <label>Acceleration from (m/s²)<input type="number" step="0.1" id="tAcc"></label>
+        <button class="btn" id="tReset">Reset</button>
+      </div>
+      <p class="sub" style="margin-top:12px">A sprint starts when speed passes the start value, lasts at least 1 second, and must peak above the second value. An acceleration or deceleration counts each time the change in speed goes past the threshold. Speeds come from positions smoothed over 1 second; jumps faster than 11 m/s are treated as GPS glitches. Only time spent on the pitch counts.</p>
+      <button class="btn" id="bDelete">Delete this session</button>
+    </details>
+  </div>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button data-tab="Download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 19h14"/></svg>Download</button>
+  <button data-tab="Matches"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Matches</button>
+  <button data-tab="Report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M5 12h14M12 3v3M12 18v3"/><circle cx="12" cy="12" r="2.5"/></svg>Report</button>
+</nav>
+
+<script src="analysis.js"></script>
+<script src="bee.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

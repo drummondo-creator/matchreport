@@ -1,0 +1,254 @@
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+let units='mi',view='heat';
+{const s=LS.get('mr.prefs',{});if(s.units)units=s.units;if(s.thr)thr={...DEF,...s.thr};}
+const savePrefs=()=>LS.set('mr.prefs',{units,thr});
+for(let i=1;i<=10;i++)$('rpe').insertAdjacentHTML('beforeend',`<option value="${i}">${i}${i===1?' · rest':i===5?' · hard':i===10?' · max':''}</option>`);
+
+const spd=v=>units==='mi'?v*2.23694:v*3.6, spdU=()=>units==='mi'?'mph':'km/h';
+const dist=m=>units==='mi'?m/1609.344:m/1000, distU=()=>units==='mi'?'mi':'km';
+const f1=x=>x.toFixed(1),f2=x=>x.toFixed(2);
+const mmss=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+const dateStr=t=>{const d=new Date(t*1000);return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});};
+
+/* ---------- tabs ---------- */
+let tab='Matches';
+function show(t){tab=t;for(const v of['Download','Matches','Report'])$('v'+v).hidden=v!==t;
+  for(const b of document.querySelectorAll('nav.tabs button'))b.setAttribute('aria-current',b.dataset.tab===t);
+  if(t==='Matches')renderList();if(t==='Report')renderReport();window.scrollTo(0,0);}
+for(const b of document.querySelectorAll('nav.tabs button'))b.addEventListener('click',()=>show(b.dataset.tab));
+
+/* ---------- sessions ---------- */
+let sessions=[],current=null,sampleSess=null,sampleHist=null;
+async function reload(){try{sessions=await DB.all();}catch(e){sessions=[];}}
+async function saveSession(s){if(s.source==='sample')return;await DB.put(s);await reload();}
+function withSummary(s){
+  if(!s.points||!s.points.length){s.summary=null;return s;}
+  try{const{R,M}=analysePoints(s.points);s.summary=summarise(R,M);}catch(e){s.summary=null;s.error=e.message;}return s;}
+async function resummariseAll(){for(const s of sessions){if(s.points&&s.points.length){withSummary(s);await DB.put(s);}}await reload();}
+
+function renderList(){
+  const L=$('list');
+  if(!sessions.length){L.innerHTML=`<div class="empty"><p>No sessions yet. Download from your BEE, import a GPX or CSV, or look at a sample.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
+    $('goSample').addEventListener('click',()=>{openSample();});return;}
+  L.innerHTML=sessions.map(s=>{
+    const sum=s.summary,pill=!s.points||!s.points.length?(s.noFix?'<span class="pill warn">No GPS fix</span>':'<span class="pill">Waiting for decoder</span>'):'';
+    const right=sum?`<span class="k num">${f2(dist(sum.dist))}<small>${distU()}</small></span>`:`<span class="k num">${s.end&&s.start?Math.round((s.end-s.start)/60):'–'}<small>min</small></span>`;
+    const typ=s.type==='training'?'Training':'Match';
+    return`<button class="item" data-id="${esc(s.id)}"><span><b>${typ}</b>${pill}</span>${right}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}).join('')+
+    `<p class="note" style="text-align:center">Sessions are stored on this device only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+  for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});
+  $('goSample').addEventListener('click',openSample);
+}
+function openSample(){
+  if(!sampleSess){
+    const pts=sample(11,40,1);
+    sampleSess=withSummary({id:'sample',source:'sample',start:pts[0].t,type:'match',rpe:'6',points:pts});
+    sampleHist=[[21,38,.9],[22,42,1],[23,40,.95],[24,45,1.05],[25,36,.85]].map(([sd,mn,ef],i)=>withSummary({id:'s'+sd,source:'sample',rpe:String([5,6,5,7,4][i]),type:'match',points:sample(sd,mn,ef)}));
+  }
+  current=sampleSess;flip=false;show('Report');
+}
+
+/* ---------- import ---------- */
+function parseGpx(txt){const doc=new DOMParser().parseFromString(txt,'application/xml');
+  return Array.from(doc.getElementsByTagName('trkpt')).map(p=>({lat:+p.getAttribute('lat'),lon:+p.getAttribute('lon'),t:Date.parse((p.getElementsByTagName('time')[0]||{}).textContent)/1000})).filter(p=>isFinite(p.t));}
+function parseCsv(txt){const rows=txt.trim().split(/\r?\n/).map(l=>l.split(/[,;\t]/));const h=rows[0].map(s=>s.trim().toLowerCase());
+  const ix=k=>h.findIndex(x=>x.startsWith(k));const it=ix('t'),ila=ix('lat'),ilo=ix('lon');
+  if(it<0||ila<0||ilo<0)throw new Error('CSV needs columns named time, lat and lon.');
+  return rows.slice(1).map(r=>{const tv=(r[it]||'').trim();return{t:/^\d+(\.\d+)?$/.test(tv)?+tv:Date.parse(tv)/1000,lat:+r[ila],lon:+r[ilo]};});}
+$('file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const txt=await f.text(),gpx=/\.gpx$/i.test(f.name)||txt.includes('<gpx'),pts=(gpx?parseGpx(txt):parseCsv(txt)).filter(p=>isFinite(p.t)&&isFinite(p.lat));
+    if(pts.length<20)throw new Error('not enough GPS points');pts.sort((a,b)=>a.t-b.t);
+    const s=withSummary({id:'f'+pts[0].t,source:gpx?'gpx':'csv',name:f.name,start:pts[0].t,end:pts[pts.length-1].t,type:'match',rpe:'',points:pts,created:Date.now()});
+    if(!s.summary)throw new Error(s.error||'could not analyse it');
+    await saveSession(s);current=s;flip=false;show('Report');}
+  catch(err){alertBox('Could not import that file: '+err.message);}});
+function alertBox(msg){const L=$('list');L.insertAdjacentHTML('afterbegin',`<div class="card" style="margin-top:0;border-color:var(--hot)">${esc(msg)}</div>`);}
+
+/* ---------- download from the BEE ---------- */
+let busy=false;
+function bset(st,detail){$('bStatus').textContent=st;$('bDetail').textContent=detail||'';}
+function connectedUI(on,name){$('bConnect').hidden=on;$('bDownload').hidden=!on;$('bAll').hidden=on;$('bFirm').disabled=!on;
+  if(on)bset('Connected to '+name,'Tap Download to copy your sessions to this phone.');}
+BEE.onDisconnect=()=>{if(!busy){connectedUI(false);bset('Disconnected','Tap Connect to reconnect.');}};
+async function doConnect(all){
+  try{bset('Connecting…','Pick your BEE from the list.');if(all)BEE.forget();const name=await BEE.connect(all);connectedUI(true,name);
+    try{const fw=BEE.firmware(await BEE.request('firmv',{quietMs:1500,stopAfterFirst:true}));if(fw)$('bDev').textContent='Firmware '+fw;}catch(e){}}
+  catch(e){bset('Not connected',/cancel/i.test(e.message)?'No device picked. If your BEE wasn\'t listed, try Show all devices.':e.message);}
+}
+$('bConnect').addEventListener('click',()=>doConnect(false));
+$('bAll').addEventListener('click',()=>doConnect(true));
+$('bFirm').addEventListener('click',async()=>{try{const p=await BEE.request('firmv',{quietMs:1500,stopAfterFirst:true});$('bDev').textContent=p.length?'Reply: '+p[0].h+(BEE.firmware(p)?' (firmware '+BEE.firmware(p)+')':''):'No reply.';}catch(e){$('bDev').textContent=e.message;}});
+$('bDownload').addEventListener('click',async()=>{
+  if(busy)return;busy=true;$('bDownload').disabled=true;$('bProgWrap').hidden=false;$('bProg').style.width='5%';
+  let wake=null;try{wake=await navigator.wakeLock.request('screen');}catch(e){}
+  try{
+    bset('Downloading…','Keep the BEE next to the phone.');
+    const packets=await BEE.request('ubees',{quietMs:5000,onProgress:g=>{const b=g.reduce((a,x)=>a+x.h.length/3,0);bset('Downloading…',g.length+' packets · '+Math.round(b).toLocaleString()+' bytes');$('bProg').style.width=Math.min(95,5+g.length/4)+'%';}});
+    $('bProg').style.width='100%';
+    const found=BEE.decode(packets);
+    if(!found.length){bset('Nothing new on your BEE','Record a session, then download again.');}
+    else{
+      for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:packets,header:f.header,created:Date.now()});
+        const old=sessions.find(x=>x.id===s.id);if(old){s.type=old.type;s.rpe=old.rpe;}await saveSession(s);}
+      bset('Downloaded '+found.length+' session'+(found.length>1?'s':''),'Opening it now.');
+      current=sessions.find(x=>x.id==='b'+found[found.length-1].start);flip=false;setTimeout(()=>show('Report'),700);
+    }
+  }catch(e){bset('Download failed',e.message+'. Wake the BEE and try again.');}
+  finally{busy=false;$('bDownload').disabled=false;try{wake&&wake.release();}catch(e){}setTimeout(()=>{$('bProgWrap').hidden=true;},1500);}
+});
+
+/* ---------- pending (no GPS points yet) ---------- */
+function rawText(s){return['# BEE raw download','# session start '+new Date(s.start*1000).toISOString()+(s.end?', end '+new Date(s.end*1000).toISOString():''),'# time\tdir\thex']
+  .concat((s.raw||[]).map(p=>new Date(p.t).toISOString()+'\trx\t'+p.h)).join('\n');}
+function rawFileName(s){return'bee-session-'+new Date(s.start*1000).toISOString().slice(0,16).replace(/[:T]/g,'-')+'.txt';}
+$('pShare').addEventListener('click',async()=>{const s=current;const file=new File([rawText(s)],rawFileName(s),{type:'text/plain'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:'BEE raw data'});else saveRaw();}catch(e){}});
+$('pSave').addEventListener('click',()=>saveRaw());
+function saveRaw(){const s=current,url=URL.createObjectURL(new Blob([rawText(s)],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=rawFileName(s);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+let delArm=null;
+async function delCurrent(btn){if(delArm!==btn){delArm=btn;const t=btn.textContent;btn.textContent='Tap again to delete';setTimeout(()=>{if(delArm===btn){delArm=null;btn.textContent=t;}},3000);return;}
+  delArm=null;await DB.del(current.id);await reload();current=null;show('Matches');}
+$('pDel').addEventListener('click',e=>delCurrent(e.currentTarget));
+$('bDelete').addEventListener('click',e=>{if(current&&current.source==='sample')return;delCurrent(e.currentTarget);});
+
+/* ---------- report ---------- */
+let R=null,M=null;
+const AX=[['Volume','wr',x=>Math.round(x)+' m/min'],['Speed','top',x=>f1(spd(x))+' '+spdU()],['High-speed','hsrpm',x=>f1(x)+' m/min'],['Sprints','sprpm',x=>f1(x)+' per 10 min'],['Accel/decel','adpm',x=>f1(x)+' per 10 min']];
+const ext=h=>({...h,hsrpm:h.hsr/h.mins,sprpm:h.spr/h.mins*10,adpm:(h.acc+h.dec)/h.mins*10});
+function renderReport(){
+  $('rNone').hidden=!!current;$('rPending').hidden=true;$('rBody').hidden=true;
+  if(!current)return;
+  if(!current.points||!current.points.length){
+    $('rPending').hidden=false;$('pMeta').textContent=dateStr(current.start)+(current.end?' · '+Math.round((current.end-current.start)/60)+' min recorded':'');
+    $('pHead').textContent=current.noFix?'The BEE didn\'t get a GPS fix':'Downloaded, waiting for the decoder';
+    $('pText').textContent=current.noFix?'This session was recorded, but the BEE never locked on to satellites, so there are no positions to show. Next time, leave it outside under open sky for a few minutes before starting.'
+      :'The session is saved on this phone with its raw data. The part of the app that turns the BEE\'s packets into GPS points isn\'t finished yet. Share the raw data so it can be decoded; this session will then show as a full report.';
+    return;}
+  $('rBody').hidden=false;$('sampleNote').hidden=current.source!=='sample';
+  try{const a=analysePoints(current.points);R=a.R;M=a.M;$('err').textContent='';}catch(e){$('err').textContent=e.message;return;}
+  current.summary=summarise(R,M);
+  $('uMi').setAttribute('aria-pressed',units==='mi');$('uKm').setAttribute('aria-pressed',units==='km');
+  $('tyM').setAttribute('aria-pressed',current.type!=='training');$('tyT').setAttribute('aria-pressed',current.type==='training');$('rpe').value=current.rpe||'';
+  $('title').textContent=(current.type==='training'?'Training':'Match')+' report';
+  const d=new Date(R.start*1000);
+  $('meta').textContent=d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})+' · '+Math.round(M.mins)+' min on the pitch';
+  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.id!==current.id);
+  const others=pool.map(s=>ext(s.summary)),me=ext(current.summary),all=others.concat([me]);
+  const avg=k=>others.length?others.reduce((a,x)=>a+x[k],0)/others.length:null,best=k=>Math.max(...all.map(x=>x[k]));
+  const cmp=(k,v)=>{const a=avg(k);if(a==null||!a)return'';const p=(v/a-1)*100;return`<div class="c ${p>=3?'up':p<=-3?'dn':''}">${p>=0?'+':''}${Math.round(p)}% vs your average</div>`;};
+  const S0=current.summary;
+  const tiles=[[f2(dist(M.total)),distU(),'Distance',cmp('dist',S0.dist)],[Math.round(M.mins),'min','Play time',''],[f1(spd(M.top)),spdU(),'Top speed',cmp('top',S0.top)],
+    [units==='mi'?f2(dist(M.hsr)):Math.round(M.hsr),units==='mi'?'mi':'m','High-speed running',cmp('hsr',S0.hsr)],[M.spr.length,'','Sprints',''],[M.acc+'/'+M.dec,'','Accel / decel','']];
+  $('board').innerHTML=tiles.map(t=>`<div class="tile"><div class="v num">${esc(t[0])}<small>${esc(t[1])}</small></div><div class="k">${esc(t[2])}</div>${t[3]}</div>`).join('');
+  const bt=best('top');$('mxPct').textContent=Math.round(S0.top/bt*100)+'%';$('mxBar').style.width=(S0.top/bt*100).toFixed(1)+'%';
+  $('mxBest').textContent='Your best: '+f1(spd(bt))+' '+spdU()+(S0.top>=bt&&others.length?' — a new personal best':'');
+  const share=AX.map(([n,k])=>{const b=best(k);return b>0?me[k]/b:0;}),score=Math.round(share.reduce((a,b)=>a+b,0)/share.length*100);
+  $('ringArc').setAttribute('stroke-dasharray',(score/100*314.2).toFixed(1)+' 400');$('ringTxt').textContent=score;
+  if(others.length){
+    const rel=AX.map(([n,k])=>{const a=avg(k);return{n,r:a?me[k]/a:1};}).sort((a,b)=>b.r-a.r),tp=rel[0],lo=rel[rel.length-1];
+    const phr={Volume:'You covered more ground per minute than usual.',Speed:'You hit higher top speeds than usual.','High-speed':'You spent more time running hard than usual.',Sprints:'You sprinted more often than usual.','Accel/decel':'You changed pace quickly and often.'};
+    if(tp.r>=1.03){$('hlT').textContent=tp.n+' stood out most';$('hlP').textContent=phr[tp.n]+' '+Math.round((tp.r-1)*100)+'% above your average.';}
+    else{$('hlT').textContent='A steady game';$('hlP').textContent='Close to your usual level everywhere. '+lo.n+' was furthest below average.';}
+  }else{$('hlT').textContent='Your first full report';$('hlP').textContent='Highlights compare games with your own record, so they start from your second session.';}
+  $('radarSub').textContent=others.length?'Each axis is a share of your best across '+all.length+' sessions.':'Comparisons start once you have more than one session.';
+  radar(share,AX.map(([n,k])=>{const a=avg(k),b=best(k);return a!=null&&b>0?a/b:null;}),AX.map(([n,k,fm])=>fm(me[k])));
+  splits();zones();sprintTable();drawPitch();drawTl();
+  const fl={pL:'L',pW:'W',tHsr:'hsr',tSpr:'spr',tSpr2:'spr2',tAcc:'acc'};for(const id in fl)$(id).value=thr[fl[id]];
+  $('fitNote').textContent=Math.round(R.share*100)+'% of the track was on the pitch';
+  $('bDelete').hidden=current.source==='sample';
+}
+function radar(me,av,labels){
+  const C=180,Rr=118,P=(i,f)=>{const a=-Math.PI/2+i*2*Math.PI/5;return[C+Math.cos(a)*Rr*f,C+Math.sin(a)*Rr*f];};
+  let o='';for(const f of[.25,.5,.75,1])o+=`<polygon points="${[0,1,2,3,4].map(i=>P(i,f).join(',')).join(' ')}" fill="none" stroke="var(--line)"/>`;
+  for(let i=0;i<5;i++)o+=`<line x1="${C}" y1="${C}" x2="${P(i,1)[0]}" y2="${P(i,1)[1]}" stroke="var(--line)"/>`;
+  if(av.every(x=>x!=null))o+=`<polygon points="${av.map((f,i)=>P(i,Math.max(.04,f)).join(',')).join(' ')}" fill="none" stroke="var(--avg)" stroke-width="2" stroke-dasharray="5 4"/>`;
+  o+=`<polygon points="${me.map((f,i)=>P(i,Math.max(.04,f)).join(',')).join(' ')}" fill="var(--you)" fill-opacity=".22" stroke="var(--you)" stroke-width="2.5"/>`;
+  me.forEach((f,i)=>{const[x,y]=P(i,Math.max(.04,f));o+=`<circle cx="${x}" cy="${y}" r="4" fill="var(--you)"/>`;});
+  AX.forEach(([nm],i)=>{const[x,y]=P(i,1.22),anc=Math.abs(x-C)<8?'middle':x<C?'end':'start';
+    o+=`<text x="${x}" y="${y-4}" text-anchor="${anc}" font-size="14" font-weight="600" fill="var(--ink)">${nm}</text><text x="${x}" y="${y+13}" text-anchor="${anc}" font-size="12" fill="var(--mut)">${esc(labels[i])}</text>`;});
+  $('radar').innerHTML=o;
+}
+function splits(){const out=[];for(const s of R.S){const k=Math.floor(s.m/300);out[k]=(out[k]||0)+s.d;}const mx=Math.max(...out.filter(Boolean));
+  $('splitSub').textContent='Average '+Math.round(M.wr*5)+' m per 5 minutes.';
+  $('splits').innerHTML=out.map((v,k)=>v==null?'':`<div class="bar"><span class="num">${k*5}–${k*5+5}′</span><span class="t"><i style="width:${(v/mx*100).toFixed(1)}%"></i></span><span class="n num">${Math.round(v)} m</span></div>`).join('');}
+const ZC=['var(--line)','var(--jog)','var(--hsr)','var(--hot)'],ZN=['Walking','Jogging','High-speed','Sprinting'];
+function zones(){const tot=M.z.reduce((a,b)=>a+b,0)||1,e=[0,2,thr.hsr,thr.spr2];
+  $('zoneBar').innerHTML=M.z.map((v,k)=>`<i style="width:${(v/tot*100).toFixed(2)}%;background:${ZC[k]}" title="${ZN[k]}"></i>`).join('');
+  const rg=k=>k===0?'under '+f1(spd(2)):k===3?'over '+f1(spd(e[3])):f1(spd(e[k]))+'–'+f1(spd(e[k+1]));
+  $('zoneTb').innerHTML=M.z.map((v,k)=>`<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${ZC[k]};margin-right:6px"></span>${ZN[k]}</td><td class="num">${rg(k)} ${spdU()}</td><td class="num">${mmss(M.zt[k])}</td><td class="num">${Math.round(v)} m</td></tr>`).join('');}
+function sprintTable(){const L=M.spr;
+  $('spSub').textContent=L.length?L.length+' sprints, longest '+Math.round(Math.max(...L.map(s=>s.d)))+' m, fastest '+f1(spd(Math.max(...L.map(s=>s.pk))))+' '+spdU()+'.':'No sprints at the current thresholds.';
+  $('spTb').innerHTML=L.map((s,i)=>`<tr><td>${i+1}</td><td class="num">${mmss(R.S[s.a].m)}</td><td class="num">${f1(s.dur)} s</td><td class="num">${f1(spd(s.pk))} ${spdU()}</td><td class="num">${Math.round(s.d)} m</td></tr>`).join('');}
+function pitchBase(g,W,H,X,Y){
+  const L=thr.L,Wm=thr.W,sc=X(1)-X(0);g.fillStyle='#2f6b34';g.fillRect(0,0,W,H);
+  for(let i=0;i<8;i++){g.fillStyle=i%2?'#3a7a3d':'#336f36';g.fillRect(X(i*Wm/8),0,X((i+1)*Wm/8)-X(i*Wm/8)+1,H);}
+  const r=rng(3);for(let i=0;i<W*H/22;i++){g.fillStyle=r()<.5?'rgba(0,0,0,.07)':'rgba(255,255,255,.04)';g.fillRect(r()*W,r()*H,1.5,1.5);}
+  const sh=g.createLinearGradient(X(Wm*.82),0,X(Wm),0);sh.addColorStop(0,'rgba(0,0,0,0)');sh.addColorStop(1,'rgba(0,0,0,.25)');g.fillStyle=sh;g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(255,255,255,.92)';g.lineWidth=Math.max(1.5,sc*.12);g.strokeRect(X(0),Y(0),X(Wm)-X(0),Y(L)-Y(0));
+  const ar=Math.min(6,Wm*.24);g.beginPath();g.arc(X(Wm/2),Y(0),ar*sc,0,Math.PI);g.stroke();g.beginPath();g.arc(X(Wm/2),Y(L),ar*sc,Math.PI,2*Math.PI);g.stroke();
+  g.fillStyle='rgba(255,255,255,.92)';for(const yy of[L*.22,L/2,L*.78]){g.beginPath();g.arc(X(Wm/2),Y(yy),Math.max(2,sc*.18),0,7);g.fill();}
+  g.fillStyle='rgba(235,240,235,.9)';g.strokeStyle='rgba(60,70,60,.6)';g.lineWidth=1;
+  for(const[y0,dir]of[[0,-1],[L,1]]){const x0=X(Wm/2-1.83),x1=X(Wm/2+1.83),ya=Y(y0),yb=Y(y0+dir);g.fillRect(x0,Math.min(ya,yb),x1-x0,Math.abs(yb-ya));g.strokeRect(x0,Math.min(ya,yb),x1-x0,Math.abs(yb-ya));}
+}
+function drawPitch(){
+  const cv=$('pc'),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H||!R)return;
+  const dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  const L=thr.L,Wm=thr.W,pad=Math.max(10,W*.045),sc=Math.min((W-2*pad)/Wm,(H-2*pad)/L),ox=(W-Wm*sc)/2,oy=(H-L*sc)/2,X=x=>ox+x*sc,Y=y=>oy+y*sc;
+  pitchBase(g,W,H,X,Y);const S=R.S;
+  if(view==='heat'){
+    const cell=Wm/10,gw=10,gh=Math.round(L/cell),ch=L/gh,G=new Float32Array(gw*gh);
+    for(let i=1;i<S.length;i++){const s=S[i],gx=Math.min(gw-1,Math.floor(s.px/cell)),gy=Math.min(gh-1,Math.floor(s.py/ch));G[gy*gw+gx]+=Math.min(1,s.t-S[i-1].t);}
+    const mx=Math.max(...G);
+    for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const v=G[y*gw+x]/mx;if(v<.02)continue;const c=v<.35?[200,240,90,.18+v]:v<.7?[245,215,60,.35+v*.4]:[255,110,50,.55+v*.35];
+      g.fillStyle=`rgba(${c[0]},${c[1]},${c[2]},${Math.min(.92,c[3])})`;g.fillRect(X(x*cell)+1,Y(y*ch)+1,cell*sc-2,ch*sc-2);}
+    $('legend').innerHTML='<span><i style="background:rgba(200,240,90,.6)"></i>Some time</span><span><i style="background:#f5d73c"></i>More</span><span><i style="background:#ff6e32"></i>Most time</span>';
+  }else if(view==='runs'){
+    g.lineCap='round';g.lineJoin='round';
+    for(const r of M.runs){const isS=r.pk>=thr.spr2;g.strokeStyle=isS?'#ff5a36':'#ffe14d';g.fillStyle=g.strokeStyle;g.lineWidth=isS?3.5:2.5;
+      g.beginPath();for(let i=r.a;i<=r.b;i++){i===r.a?g.moveTo(X(S[i].px),Y(S[i].py)):g.lineTo(X(S[i].px),Y(S[i].py));}g.stroke();
+      const e=S[r.b],p=S[Math.max(r.a,r.b-2)],an=Math.atan2(Y(e.py)-Y(p.py),X(e.px)-X(p.px)),k=9;
+      g.beginPath();g.moveTo(X(e.px),Y(e.py));g.lineTo(X(e.px)-k*Math.cos(an-.45),Y(e.py)-k*Math.sin(an-.45));g.lineTo(X(e.px)-k*Math.cos(an+.45),Y(e.py)-k*Math.sin(an+.45));g.closePath();g.fill();}
+    $('legend').innerHTML=`<span><i style="background:#ffe14d"></i>Fast runs (${M.runs.length})</span><span><i style="background:#ff5a36"></i>Sprints (${M.spr.length})</span>`;
+  }else{
+    g.lineWidth=1.6;g.lineCap='round';
+    for(let i=1;i<S.length;i++){const s=S[i];if(s.seg!==S[i-1].seg)continue;g.strokeStyle=s.v>=thr.spr2?'#ff5a36':s.v>=thr.hsr?'#f5a524':'rgba(255,255,255,.45)';
+      g.beginPath();g.moveTo(X(S[i-1].px),Y(S[i-1].py));g.lineTo(X(s.px),Y(s.py));g.stroke();}
+    $('legend').innerHTML='<span><i style="background:rgba(255,255,255,.7)"></i>Walking / jogging</span><span><i style="background:#f5a524"></i>High-speed</span><span><i style="background:#ff5a36"></i>Sprint</span>';
+  }
+}
+function drawTl(){
+  const s=$('tls'),W=s.clientWidth,H=s.clientHeight;if(!W||!H||!R)return;
+  const S=R.S,pl=W<520?34:44,pr=10,pt=14,pb=26,iw=W-pl-pr,ih=H-pt-pb,B=5,bins=[];
+  for(const p of S){const k=Math.floor(p.m/B);(bins[k]=bins[k]||[0,0]);bins[k][0]+=p.v;bins[k][1]++;}
+  const vmax=Math.max(M.top,thr.spr2)*1.08,T=R.play||1,X=m=>pl+m/T*iw,Y=v=>pt+ih-v/vmax*ih;
+  let o=`<rect x="${pl}" y="${Y(vmax)}" width="${iw}" height="${Y(thr.spr2)-Y(vmax)}" fill="var(--hot)" opacity=".12"/><rect x="${pl}" y="${Y(thr.spr2)}" width="${iw}" height="${Math.max(0,Y(thr.hsr)-Y(thr.spr2))}" fill="var(--hsr)" opacity=".14"/>`;
+  const step=units==='mi'?5:10;for(let u=0;u<=spd(vmax);u+=step){const v=units==='mi'?u/2.23694:u/3.6;o+=`<line x1="${pl}" x2="${pl+iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${u}</text>`;}
+  o+=`<text x="${pl-6}" y="10" text-anchor="end" font-size="11" fill="var(--mut)">${spdU()}</text>`;
+  const tick=T/60>50?10:5;for(let m=0;m<=T/60;m+=tick)if(W>=520||m%(tick*2)===0)o+=`<text x="${X(m*60)}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${m}′</text>`;
+  let d='';bins.forEach((b,k)=>{if(!b)return;d+=(d?'L':'M')+X(k*B+B/2).toFixed(1)+','+Y(b[0]/b[1]).toFixed(1);});
+  o+=`<path d="${d}L${X(T)},${Y(0)}L${X(0)},${Y(0)}Z" fill="var(--turf2)" opacity=".18"/><path d="${d}" fill="none" stroke="var(--turf2)" stroke-width="1.6"/>`;
+  for(let i=1;i<S.length;i++)if(S[i].seg!==S[i-1].seg)o+=`<line x1="${X(S[i].m)}" x2="${X(S[i].m)}" y1="${pt}" y2="${pt+ih}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".5"/>`;
+  for(const sp of M.spr){const p=S[sp.pi];o+=`<circle cx="${X(p.m)}" cy="${Y(p.v)}" r="4" fill="var(--hot)" stroke="var(--card)" stroke-width="1.5"><title>Sprint at ${mmss(p.m)}: ${f1(spd(p.v))} ${spdU()}</title></circle>`;}
+  s.innerHTML=o;
+}
+async function persistCurrent(){if(current&&current.source!=='sample')await saveSession(current);}
+$('uMi').addEventListener('click',()=>{units='mi';savePrefs();renderReport();});
+$('uKm').addEventListener('click',()=>{units='km';savePrefs();renderReport();});
+$('tyM').addEventListener('click',async()=>{current.type='match';await persistCurrent();renderReport();});
+$('tyT').addEventListener('click',async()=>{current.type='training';await persistCurrent();renderReport();});
+$('rpe').addEventListener('change',async e=>{current.rpe=e.target.value;await persistCurrent();});
+$('bFlip').addEventListener('click',async()=>{flip=!flip;current.flip=flip;await persistCurrent();renderReport();});
+for(const b of document.querySelectorAll('[data-v]'))b.addEventListener('click',()=>{view=b.dataset.v;for(const x of document.querySelectorAll('[data-v]'))x.setAttribute('aria-pressed',x===b);drawPitch();});
+const fl={pL:'L',pW:'W',tHsr:'hsr',tSpr:'spr',tSpr2:'spr2',tAcc:'acc'};
+for(const id in fl)$(id).addEventListener('change',async e=>{const v=parseFloat(e.target.value);if(v>0){thr[fl[id]]=v;savePrefs();await resummariseAll();if(sampleHist){for(const h of sampleHist)withSummary(h);}renderReport();}});
+$('tReset').addEventListener('click',async()=>{thr={...DEF};savePrefs();await resummariseAll();if(sampleHist)for(const h of sampleHist)withSummary(h);renderReport();});
+const roP=new ResizeObserver(()=>tab==='Report'&&R&&drawPitch());roP.observe($('pfig'));
+const roT=new ResizeObserver(()=>tab==='Report'&&R&&drawTl());roT.observe($('tl'));
+
+/* ---------- start ---------- */
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+reload().then(()=>show(sessions.length?'Matches':'Download'));
+}
