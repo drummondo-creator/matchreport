@@ -22,7 +22,10 @@ for(const b of document.querySelectorAll('nav.tabs button'))b.addEventListener('
 
 /* ---------- sessions ---------- */
 let sessions=[],current=null,sampleSess=null,sampleHist=null;
-async function reload(){try{sessions=await DB.all();}catch(e){sessions=[];}}
+// Sessions decoded before 10 Dec 2026 read positions as decimal degrees; they are degrees and minutes. Convert once.
+function fixFormat(s){if(s.source!=='bee'||s.fmt==='dm')return false;
+  s.points=(s.points||[]).map(p=>({t:p.t,lat:BEE.dm(Math.round(p.lat*1e6)),lon:BEE.dm(Math.round(p.lon*1e6))}));s.fmt='dm';withSummary(s);return true;}
+async function reload(){try{sessions=await DB.all();for(const s of sessions){if(fixFormat(s))await DB.put(s);else if(s.summary&&s.summary.short===undefined){withSummary(s);await DB.put(s);}}}catch(e){sessions=[];}}
 async function saveSession(s){if(s.source==='sample')return;await DB.put(s);await reload();}
 function withSummary(s){
   if(!s.points||!s.points.length){s.summary=null;return s;}
@@ -35,14 +38,14 @@ function renderList(){
   if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
   L.innerHTML=sessions.map(itemHtml).join('')+
-    `<p class="note" style="text-align:center">Version 10 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+    `<p class="note" style="text-align:center">Version 12 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
   bindItems(L);
   $('goSample').addEventListener('click',openSample);
 }
 function itemHtml(s){
     const sum=s.summary,pill=!s.points||!s.points.length?(s.noFix?'<span class="pill warn">No GPS fix</span>':'<span class="pill">Processing</span>'):'';
     const right=sum?`<span class="k num">${f2(dist(sum.dist))}<small>${distU()}</small></span>`:`<span class="k num">${s.end&&s.start?Math.round((s.end-s.start)/60):'–'}<small>min</small></span>`;
-    const typ=sum&&sum.mode==='route'?'Route':s.type==='training'?'Training':'Match';
+    const typ=sum&&sum.mode==='route'?'Route':sum&&sum.short?'Short session':s.type==='training'?'Training':'Match';
     return`<button class="item" data-id="${esc(s.id)}"><span><b>${typ}</b>${pill}</span>${right}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}
 function bindItems(L){for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});}
 function openSample(){openSampleData();current=sampleSess;flip=false;show('Report');}
@@ -97,7 +100,7 @@ $('bSync').addEventListener('click',async()=>{
     const found=all.filter(f=>{const old=sessions.find(x=>x.id==='b'+f.start);return!old||!(old.points&&old.points.length);});
     if(!found.length){bset('You\'re up to date','No new sessions ('+why+').');$('bSync').textContent='Sync again';}
     else{
-      for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',start:f.start,end:f.end,num:f.num,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:f.packets.map(h=>({t:0,h})),created:Date.now()});
+      for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',fmt:'dm',start:f.start,end:f.end,num:f.num,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:f.packets.map(h=>({t:0,h})),created:Date.now()});
         const old=sessions.find(x=>x.id===s.id);if(old){s.type=old.type;s.rpe=old.rpe;}await saveSession(s);}
       const saved=found.map(f=>sessions.find(x=>x.id==='b'+f.start)).filter(Boolean);
       const bkd=await autoBackup(saved);
@@ -148,7 +151,7 @@ function renderReport(){
   document.querySelector('.pitchCard .seg').hidden=route;document.querySelector('.score').hidden=route;document.querySelector('.maxbar').hidden=route;document.querySelector('.radarWrap').hidden=route;$('bFlip').hidden=route;document.querySelector('.tagrow .seg').hidden=route;
   const d=new Date(R.start*1000);
   $('meta').textContent=d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})+' · '+Math.round(M.mins)+(R.mode==='route'?' min recorded':' min on the pitch');
-  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&s.id!==current.id);
+  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short&&s.id!==current.id);
   const others=pool.map(s=>ext(s.summary)),me=ext(current.summary),all=others.concat([me]);
   const avg=k=>others.length?others.reduce((a,x)=>a+x[k],0)/others.length:null,best=k=>Math.max(...all.map(x=>x[k]));
   const cmp=(k,v)=>{const a=avg(k);if(a==null||!a)return'';const p=(v/a-1)*100;return`<div class="c ${p>=3?'up':p<=-3?'dn':''}">${p>=0?'+':''}${Math.round(p)}% vs your average</div>`;};
@@ -170,7 +173,7 @@ function renderReport(){
   radar(share,AX.map(([n,k])=>{const a=avg(k),b=best(k);return a!=null&&b>0?a/b:null;}),AX.map(([n,k,fm])=>fm(me[k])));
   splits();zones();sprintTable();drawPitch();drawTl();
   const fl={pL:'L',pW:'W',tHsr:'hsr',tSpr:'spr',tSpr2:'spr2',tAcc:'acc'};for(const id in fl)$(id).value=thr[fl[id]];
-  $('fitNote').textContent=R.mode==='route'?'Not on a pitch, so the whole route is shown. Routes don\'t count towards your card.':Math.round(R.share*100)+'% of the track was on the pitch';
+  $('fitNote').textContent=current.summary.short&&R.mode!=='route'?'Under 10 minutes, so this doesn\'t count towards your card.':R.mode==='route'?'Not on a pitch, so the whole route is shown. Routes don\'t count towards your card.':Math.round(R.share*100)+'% of the track was on the pitch';
   $('bDelete').hidden=current.source==='sample';
 }
 function radar(me,av,labels){
@@ -287,7 +290,7 @@ async function ungz(file){const head=new Uint8Array(await file.slice(0,2).arrayB
 async function makeBackup(list,withCard){
   const data={app:'FootyMate',version:1,saved:new Date().toISOString(),
     card:withCard?card:undefined,
-    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
+    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,fmt:s.fmt,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
       pts:s.points&&s.points.length?packPts(s.points):null}))};
   return gz(JSON.stringify(data));
 }
@@ -304,7 +307,7 @@ $('bkAll').addEventListener('click',async()=>{const real=sessions.filter(s=>s.so
 $('bkIn').addEventListener('change',async e=>{const files=[...e.target.files];e.target.value='';let added=0,cardBack=false,bad=0;
   for(const f of files){try{const d=JSON.parse(await ungz(f));if(d.app!=='FootyMate'||!Array.isArray(d.sessions))throw 0;
     for(const x of d.sessions){const old=sessions.find(s=>s.id===x.id);if(old&&old.points&&old.points.length)continue;
-      const s={...x,points:x.pts?unpackPts(x.pts):[],raw:[]};delete s.pts;withSummary(s);await DB.put(s);added++;}
+      const s={...x,points:x.pts?unpackPts(x.pts):[],raw:[]};delete s.pts;if(!fixFormat(s))withSummary(s);await DB.put(s);added++;}
     if(d.card&&!card.name&&!card.photo){card={...card,...d.card};LS.set('fm.card',card);cardBack=true;}}
   catch(err){bad++;}}
   await reload();renderList();
@@ -323,7 +326,7 @@ const POS_W={ // weights for PAC, SPR, STA, AGI, PWR, EXP
 const POS_LAYOUT=[['','CF',''],['LW','SS','RW'],['LM','AM','RM'],['','CM',''],['','DM',''],['LB','CB','RB'],['','GK','']];
 function posRating(st,p){const w=POS_W[p]||POS_W.CM,k=['PAC','SPR','STA','AGI','PWR','EXP'];return Math.round(k.reduce((a,x,i)=>a+st[x]*w[i],0));}
 function ratings(list){
-  const r=list.filter(s=>s.summary&&s.summary.mode!=='route').sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
+  const r=list.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short).sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
   if(!rec.length)return null;
   const avg=f=>rec.reduce((a,x)=>a+f(x),0)/rec.length;
   const st={PAC:lin(Math.max(...rec.map(x=>x.top)),3.5,7.5,45,95),SPR:lin(avg(x=>x.spr/x.mins*10),0,3,40,95),STA:lin(avg(x=>x.wr),40,110,45,95),
@@ -349,7 +352,7 @@ function applyCardColours(){const el=$('pcard'),cc=cardColours(card.photo?card.b
   for(const k of['b1','b2','b3'])el.style.setProperty('--'+k,cc?cc[k]:'');el.style.setProperty('--ink2',cc?cc.ink:'');}
 function ensureCardColour(){if(!card.photo||card.bg)return;const img=new Image();img.onload=()=>{const S=200,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d');g.drawImage(img,0,0,S,S);card.bg=photoColour(g,S,card.cutout);LS.set('fm.card',card);applyCardColours();};img.src=card.photo;}
 function renderHome(){showBattery();
-  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
+  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
   applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'CM';
   $('pcName').textContent=card.name||'Your name';
@@ -369,7 +372,7 @@ let edPos='CM',edStats=null;
 function drawPosGrid(){$('edPos').innerHTML=POS_LAYOUT.flat().map(p=>p?`<button type="button" role="radio" aria-checked="${p===edPos}" data-p="${p}">${p}${edStats?`<small>· ${posRating(edStats,p)}</small>`:''}</button>`:'<span></span>').join('');
   for(const b of $('edPos').querySelectorAll('button'))b.addEventListener('click',()=>{edPos=b.dataset.p;drawPosGrid();});}
 $('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';edPos=card.pos||'CM';
-  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
+  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
 $('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
 function closeEdit(){card.name=$('edName').value.trim();card.pos=edPos;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
 $('edDone').addEventListener('click',closeEdit);

@@ -108,7 +108,7 @@ function metrics(R){
   const mins=R.play/60||1;
   return{total,hsr,top,z,zt,spr,runs,acc,dec,wr:total/mins,mins};
 }
-function summarise(R,M){return{mode:R.mode,mins:M.mins,dist:M.total,top:M.top,hsr:M.hsr,spr:M.spr.length,acc:M.acc,dec:M.dec,wr:M.wr,start:R.start};}
+function summarise(R,M){return{mode:R.mode,short:M.mins<10,mins:M.mins,dist:M.total,top:M.top,hsr:M.hsr,spr:M.spr.length,acc:M.acc,dec:M.dec,wr:M.wr,start:R.start};}
 // Not every session is a game on a pitch (a walk, a run). If most of the track doesn't fit the pitch, show the whole route instead.
 function buildRoute(sm){
   const O=sm.O;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of O){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}

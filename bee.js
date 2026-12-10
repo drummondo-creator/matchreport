@@ -7,7 +7,8 @@
    - "udata", sent straight after "ubees" -> every stored session in turn:
        16-byte start marker (record with latitude +90), data packets, 16-byte end marker (latitude -90), FF end marker.
      Data packets are N x 14-byte records + 2 trailing bytes (not a checksum).
-   - Record (14 bytes, little-endian): u32 Unix seconds, u16 milliseconds, i32 latitude x1e6, i32 longitude x1e6.
+   - Record (14 bytes, little-endian): u32 Unix seconds, u16 milliseconds, i32 latitude, i32 longitude.
+     Positions are degrees and minutes, NMEA style: 53279000 = 53 deg 27.9000 min (see BEE.dm).
      Samples are recorded 5 times a second. In markers, bytes 10-13 hold session info (byte 11 = session number).
    Sessions are not erased from the tracker by downloading. Raw packets are kept with each session. */
 const BEE={
@@ -68,6 +69,8 @@ const BEE={
     });
     return{entries:entries.length,packets};
   },
+  // raw position -> decimal degrees: DDDMM.mmmm x 1e4, e.g. 53279000 -> 53 + 27.9000/60
+  dm(raw){const s=Math.sign(raw),a=Math.abs(raw),d=Math.floor(a/1e6);return s*(d+(a-d*1e6)/1e4/60);},
   // turn a udata stream into sessions with GPS points
   decode(packets){
     const sessions=[];let cur=null;
@@ -79,7 +82,7 @@ const BEE={
         if(cur)cur.packets.push(pk.h);continue;}
       if(!cur||u.length<16||(u.length-2)%14)continue;
       cur.packets.push(pk.h);
-      for(let i=0;i+14<=u.length-2;i+=14){const t=dv.getUint32(i,true)+dv.getUint16(i+4,true)/1000,lat=dv.getInt32(i+6,true)/1e6,lon=dv.getInt32(i+10,true)/1e6;
+      for(let i=0;i+14<=u.length-2;i+=14){const t=dv.getUint32(i,true)+dv.getUint16(i+4,true)/1000,lat=BEE.dm(dv.getInt32(i+6,true)),lon=BEE.dm(dv.getInt32(i+10,true));
         if(Math.abs(lat)<89.9&&Math.abs(lon)<=180&&!(lat===0&&lon===0))cur.points.push({t,lat,lon});}
     }
     for(const s of sessions){s.noFix=s.points.length<20;if(!s.end&&s.points.length)s.end=Math.round(s.points[s.points.length-1].t);}
