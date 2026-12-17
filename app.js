@@ -25,11 +25,11 @@ let sessions=[],current=null,sampleSess=null,sampleHist=null;
 // Sessions decoded before 10 Dec 2026 read positions as decimal degrees; they are degrees and minutes. Convert once.
 function fixFormat(s){if(s.source!=='bee'||s.fmt==='dm')return false;
   s.points=(s.points||[]).map(p=>({t:p.t,lat:BEE.dm(Math.round(p.lat*1e6)),lon:BEE.dm(Math.round(p.lon*1e6))}));s.fmt='dm';withSummary(s);return true;}
-async function reload(){try{sessions=await DB.all();for(const s of sessions){if(fixFormat(s))await DB.put(s);else if(s.summary&&s.summary.short===undefined){withSummary(s);await DB.put(s);}}}catch(e){sessions=[];}}
+async function reload(){try{sessions=await DB.all();for(const s of sessions){if(fixFormat(s))await DB.put(s);else if(s.points&&s.points.length&&s.v!==13){withSummary(s);s.v=13;await DB.put(s);}}}catch(e){sessions=[];}}
 async function saveSession(s){if(s.source==='sample')return;await DB.put(s);await reload();}
 function withSummary(s){
   if(!s.points||!s.points.length){s.summary=null;return s;}
-  try{const{R,M}=analysePoints(s.points);s.summary=summarise(R,M);}catch(e){s.summary=null;s.error=e.message;}return s;}
+  try{const{R,M}=analysePoints(s.points,s.trim);s.summary=summarise(R,M);}catch(e){s.summary=null;s.error=e.message;}return s;}
 async function resummariseAll(){for(const s of sessions){if(s.points&&s.points.length){withSummary(s);await DB.put(s);}}await reload();}
 
 function renderList(){
@@ -38,7 +38,7 @@ function renderList(){
   if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
   L.innerHTML=sessions.map(itemHtml).join('')+
-    `<p class="note" style="text-align:center">Version 12 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+    `<p class="note" style="text-align:center">Version 13 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
   bindItems(L);
   $('goSample').addEventListener('click',openSample);
 }
@@ -143,7 +143,7 @@ function renderReport(){
       :'This game is saved on your phone. FootyMate can\'t read the positions in it yet; share the raw data so that part can be finished. The game will then show as a full report.';
     return;}
   $('rBody').hidden=false;$('sampleNote').hidden=current.source!=='sample';
-  try{const a=analysePoints(current.points);R=a.R;M=a.M;$('err').textContent='';}catch(e){$('err').textContent=e.message;return;}
+  try{const a=analysePoints(current.points,current.trim);R=a.R;M=a.M;$('err').textContent='';}catch(e){$('err').textContent=e.message;return;}
   current.summary=summarise(R,M);
   $('uMi').setAttribute('aria-pressed',units==='mi');$('uKm').setAttribute('aria-pressed',units==='km');
   $('tyM').setAttribute('aria-pressed',current.type!=='training');$('tyT').setAttribute('aria-pressed',current.type==='training');$('rpe').value=current.rpe||'';
@@ -175,6 +175,7 @@ function renderReport(){
   const fl={pL:'L',pW:'W',tHsr:'hsr',tSpr:'spr',tSpr2:'spr2',tAcc:'acc'};for(const id in fl)$(id).value=thr[fl[id]];
   $('fitNote').textContent=current.summary.short&&R.mode!=='route'?'Under 10 minutes, so this doesn\'t count towards your card.':R.mode==='route'?'Not on a pitch, so the whole route is shown. Routes don\'t count towards your card.':Math.round(R.share*100)+'% of the track was on the pitch';
   $('bDelete').hidden=current.source==='sample';
+  setupTrim();
 }
 function radar(me,av,labels){
   const C=180,Rr=118,P=(i,f)=>{const a=-Math.PI/2+i*2*Math.PI/5;return[C+Math.cos(a)*Rr*f,C+Math.sin(a)*Rr*f];};
@@ -265,6 +266,15 @@ function drawTl(){
   for(const sp of M.spr){const p=S[sp.pi];o+=`<circle cx="${X(p.m)}" cy="${Y(p.v)}" r="4" fill="var(--hot)" stroke="var(--card)" stroke-width="1.5"><title>Sprint at ${mmss(p.m)}: ${f1(spd(p.v))} ${spdU()}</title></circle>`;}
   s.innerHTML=o;
 }
+/* match period: trim a session by hand */
+const hm=t=>new Date(t*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+function setupTrim(){const P=current.points,t0=P[0].t,mx=Math.ceil((P[P.length-1].t-t0)/60);
+  $('trS').max=$('trE').max=mx;const tr=current.trim||[0,mx*60];$('trS').value=Math.round(tr[0]/60);$('trE').value=Math.round(tr[1]/60);trLabels();}
+function trLabels(){const t0=current.points[0].t;$('trSv').textContent=hm(t0+$('trS').value*60);$('trEv').textContent=hm(t0+$('trE').value*60);}
+$('trS').addEventListener('input',()=>{if(+$('trS').value>+$('trE').value-5)$('trS').value=+$('trE').value-5;trLabels();});
+$('trE').addEventListener('input',()=>{if(+$('trE').value<+$('trS').value+5)$('trE').value=+$('trS').value+5;trLabels();});
+$('trApply').addEventListener('click',async()=>{current.trim=[$('trS').value*60,$('trE').value*60];withSummary(current);await persistCurrent();renderReport();toast('Match period updated');});
+$('trReset').addEventListener('click',async()=>{delete current.trim;withSummary(current);await persistCurrent();renderReport();toast('Using the whole session');});
 async function persistCurrent(){if(current&&current.source!=='sample')await saveSession(current);}
 $('uMi').addEventListener('click',()=>{units='mi';savePrefs();renderReport();});
 $('uKm').addEventListener('click',()=>{units='km';savePrefs();renderReport();});
@@ -290,7 +300,7 @@ async function ungz(file){const head=new Uint8Array(await file.slice(0,2).arrayB
 async function makeBackup(list,withCard){
   const data={app:'FootyMate',version:1,saved:new Date().toISOString(),
     card:withCard?card:undefined,
-    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,fmt:s.fmt,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
+    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,fmt:s.fmt,trim:s.trim,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
       pts:s.points&&s.points.length?packPts(s.points):null}))};
   return gz(JSON.stringify(data));
 }

@@ -256,6 +256,9 @@ details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 .thr label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .thr input{width:110px;min-height:44px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
 .pending{max-width:640px}
+.trim{display:grid;gap:8px;margin:4px 0 18px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.trim label{display:grid;grid-template-columns:3.2em 4.6em minmax(0,1fr);align-items:center;gap:8px;font-size:14px;color:var(--mut)}
+.trim input[type=range]{width:100%;height:44px;accent-color:var(--you)}
 @media(max-width:600px){table{font-size:13px}}
 </style>
 <main id="vReport" class="wrap" hidden>
@@ -310,6 +313,13 @@ details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
     <details class="card">
       <summary>Pitch, thresholds and this session</summary>
       <p class="sub">Defaults suit five-a-side. Changing them recalculates every game.</p>
+      <div class="trim">
+        <h3 style="font-size:18px">Match period</h3>
+        <p class="sub">FootyMate finds the game on the pitch by itself. If it gets it wrong, set when the game started and ended.</p>
+        <label>Start <b class="num" id="trSv"></b><input type="range" id="trS" min="0" step="1"></label>
+        <label>End <b class="num" id="trEv"></b><input type="range" id="trE" min="0" step="1"></label>
+        <div class="rowb"><button class="btn" id="trApply">Apply</button><button class="btn" id="trReset">Use whole session</button></div>
+      </div>
       <div class="thr">
         <label>Pitch length (m)<input type="number" step="0.5" id="pL"></label>
         <label>Pitch width (m)<input type="number" step="0.5" id="pW"></label>

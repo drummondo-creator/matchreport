@@ -43,11 +43,17 @@ function smooth(pts){
   for(let i=0;i<n;i++){const k=Math.min(n-1,i+h),j=Math.max(0,i-h),tt=O[k].t-O[j].t;O[i].a=tt>0&&tt<5?(O[k].vs-O[j].vs)/tt:0;}
   return{O,dt,start:pts[0].t};
 }
+// "moving" = really getting somewhere: over 0.6 m/s across 3 seconds (GPS jitter while standing still goes nowhere), and slower than a car
+function markMoving(O){if(O.mvDone)return;let j=0;
+  for(let i=0;i<O.length;i++){if(j<i)j=i;while(j<O.length-1&&O[j].t-O[i].t<3)j++;const tt=O[j].t-O[i].t;
+    const v=tt>=2&&tt<=5?Math.hypot(O[j].x-O[i].x,O[j].y-O[i].y)/tt:0;O[i].mv=v>0.6&&v<9;}O.mvDone=true;}
 // find the pitch: the L x W rectangle, at any angle, that holds the most points
 function fitPitch(O,L,W){
-  const mx=O.map(p=>p.x).sort((a,b)=>a-b)[O.length>>1],my=O.map(p=>p.y).sort((a,b)=>a-b)[O.length>>1];
-  const near=O.filter(p=>Math.hypot(p.x-mx,p.y-my)<200);
-  const pts=near.length>50?near:O;
+  // Look for the pitch using only the time spent moving: sitting at home or in a car park for an hour shouldn't win.
+  markMoving(O);const mov=O.filter(p=>p.mv),base=mov.length>200?mov:O;
+  const mx=base.map(p=>p.x).sort((a,b)=>a-b)[base.length>>1],my=base.map(p=>p.y).sort((a,b)=>a-b)[base.length>>1];
+  const near=base.filter(p=>Math.hypot(p.x-mx,p.y-my)<200);
+  const pts=near.length>50?near:base;
   const tryAng=a=>{
     const c=Math.cos(a),s=Math.sin(a);let u0=1e9,v0=1e9,u1=-1e9,v1=-1e9;const U=new Float64Array(pts.length),V=new Float64Array(pts.length);
     pts.forEach((p,i)=>{const u=p.x*c+p.y*s,v=-p.x*s+p.y*c;U[i]=u;V[i]=v;if(u<u0)u0=u;if(u>u1)u1=u;if(v<v0)v0=v;if(v>v1)v1=v;});
@@ -86,7 +92,7 @@ function build(sm,fit,L,W){
     if(flip){px=W-px;py=L-py;}
     if(px<-2||px>W+2||py<-2||py>L+2)continue;
     if(!last||p.t-last.t>30)seg++;else play+=p.t-last.t;
-    S.push({t:p.t,m:play,px:Math.max(0,Math.min(W,px)),py:Math.max(0,Math.min(L,py)),v:p.vs,a:p.a,seg,d:last&&p.t-last.t<=30?Math.hypot(p.x-last.x,p.y-last.y):0});last=p;}
+    S.push({t:p.t,m:play,px:Math.max(0,Math.min(W,px)),py:Math.max(0,Math.min(L,py)),v:p.vs,a:p.a,mv:p.mv,seg,d:last&&p.t-last.t<=30?Math.hypot(p.x-last.x,p.y-last.y):0});last=p;}
   if(S.length<20)throw new Error('Hardly any of the track falls on a pitch of this size. Check the pitch size in settings.');
   return{S,play,start:S[0].t,segs:seg+1,share:fit.share};
 }
@@ -117,7 +123,15 @@ function buildRoute(sm){
     S.push({t:p.t,m:play,px:p.x-x0,py:y1-p.y,v:p.vs,a:p.a,seg,d:last&&p.t-last.t<=30?Math.hypot(p.x-last.x,p.y-last.y):0});last=p;}
   return{S,play,start:S[0].t,segs:seg+1,share:1,mode:'route',box:{w:Math.max(20,x1-x0),h:Math.max(20,y1-y0)}};
 }
-function analysePoints(points){const sm=smooth(points);const fit=fitPitch(sm.O,thr.L,thr.W);
+// trim: optional [from, to] in seconds since the first point, to keep only part of a session
+function analysePoints(points,trim){
+  if(trim&&points.length){const t0=points[0].t,k=points.filter(p=>p.t-t0>=trim[0]&&p.t-t0<=trim[1]);if(k.length>=20)points=k;}
+  const sm=smooth(points);const fit=fitPitch(sm.O,thr.L,thr.W);
   let R=null;try{R=build(sm,fit,thr.L,thr.W);}catch(e){}
-  if(!R||fit.share<0.5)R=buildRoute(sm);else R.mode='pitch';
+  // a match if most of the session fits the pitch, or if at least 10 minutes of active movement does
+  // (so a tracker left running on the way home still gives a match report)
+  let movOn=0,movAll=0;
+  if(R){for(const p of sm.O)if(p.mv)movAll++;for(const s of R.S)if(s.mv)movOn++;}
+  const activeMins=movOn*(sm.dt||0.2)/60;
+  if(R&&(fit.share>=0.5||(activeMins>=10&&movOn>=movAll*0.35)))R.mode='pitch';else R=buildRoute(sm);
   return{sm,R,M:metrics(R)};}
