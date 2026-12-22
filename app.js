@@ -3,7 +3,8 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 let units='mi',view='heat';
-{const s=LS.get('mr.prefs',{});if(s.units)units=s.units;if(s.thr)thr={...DEF,...s.thr};}
+{const s=LS.get('mr.prefs',{});if(s.units)units=s.units;if(s.thr)thr={...DEF,...s.thr};
+  if(thr.L===37&&thr.W===25){thr.L=DEF.L;thr.W=DEF.W;LS.set('mr.prefs',{units,thr});}}   // old default -> Powerleague size
 const savePrefs=()=>LS.set('mr.prefs',{units,thr});
 for(let i=1;i<=10;i++)$('rpe').insertAdjacentHTML('beforeend',`<option value="${i}">${i}${i===1?' · rest':i===5?' · hard':i===10?' · max':''}</option>`);
 
@@ -25,7 +26,7 @@ let sessions=[],current=null,sampleSess=null,sampleHist=null;
 // Sessions decoded before 10 Dec 2026 read positions as decimal degrees; they are degrees and minutes. Convert once.
 function fixFormat(s){if(s.source!=='bee'||s.fmt==='dm')return false;
   s.points=(s.points||[]).map(p=>({t:p.t,lat:BEE.dm(Math.round(p.lat*1e6)),lon:BEE.dm(Math.round(p.lon*1e6))}));s.fmt='dm';withSummary(s);return true;}
-async function reload(){try{sessions=await DB.all();for(const s of sessions){if(fixFormat(s))await DB.put(s);else if(s.points&&s.points.length&&s.v!==13){withSummary(s);s.v=13;await DB.put(s);}}}catch(e){sessions=[];}}
+async function reload(){try{sessions=await DB.all();for(const s of sessions){if(fixFormat(s))await DB.put(s);else if(s.points&&s.points.length&&s.v!==15){withSummary(s);s.v=15;await DB.put(s);}}}catch(e){sessions=[];}}
 async function saveSession(s){if(s.source==='sample')return;await DB.put(s);await reload();}
 function withSummary(s){
   if(!s.points||!s.points.length){s.summary=null;return s;}
@@ -38,7 +39,7 @@ function renderList(){
   if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
   L.innerHTML=sessions.map(itemHtml).join('')+
-    `<p class="note" style="text-align:center">Version 14 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+    `<p class="note" style="text-align:center">Version 15 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
   bindItems(L);
   $('goSample').addEventListener('click',openSample);
 }

@@ -1,5 +1,5 @@
 /* Analysis: GPS points -> pitch-fitted samples -> match metrics. Shared by the app. */
-const DEF={hsr:3.8,spr:3.5,spr2:5.0,acc:2.7,L:37,W:25};
+const DEF={hsr:3.8,spr:3.5,spr2:5.0,acc:2.7,L:36.6,W:27.4};   // Powerleague 5-a-side: 40 x 30 yards
 let thr={...DEF},flip=false;
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 function sample(seed=11,mins=40,eff=1){
@@ -87,14 +87,32 @@ function fitPitch(O,L,W){
   return{a:B.a,cu:B.cu,cv:B.cv,share:inU.length/O.length};
 }
 function build(sm,fit,L,W){
-  const c=Math.cos(fit.a),s=Math.sin(fit.a),S=[];let play=0,seg=-1,last=null;
-  for(const p of sm.O){let px=p.x*c+p.y*s-fit.cu+W/2,py=-p.x*s+p.y*c-fit.cv+L/2;
-    if(flip){px=W-px;py=L-py;}
+  const c=Math.cos(fit.a),s=Math.sin(fit.a);
+  const Q=sm.O.map(p=>{let px=p.x*c+p.y*s-fit.cu+W/2,py=-p.x*s+p.y*c-fit.cv+L/2;if(flip){px=W-px;py=L-py;}return{p,px,py};});
+  driftFix(Q,L,W);
+  const S=[];let play=0,seg=-1,last=null;
+  for(const{p,px,py}of Q){
     if(px<-2||px>W+2||py<-2||py>L+2)continue;
     if(!last||p.t-last.t>30)seg++;else play+=p.t-last.t;
     S.push({t:p.t,m:play,px:Math.max(0,Math.min(W,px)),py:Math.max(0,Math.min(L,py)),v:p.vs,a:p.a,mv:p.mv,seg,d:last&&p.t-last.t<=30?Math.hypot(p.x-last.x,p.y-last.y):0});last=p;}
   if(S.length<20)throw new Error('Hardly any of the track falls on a pitch of this size. Check the pitch size in settings.');
-  return{S,play,start:S[0].t,segs:seg+1,share:fit.share};
+  return{S,play,start:S[0].t,segs:seg+1,share:S.length/sm.O.length,fitShare:fit.share};
+}
+// GPS drift: the whole track slowly wanders by 10-15 m over a game. Every few minutes, if play spills over a touchline,
+// nudge that stretch back just enough to fit; never move it when it already fits, so real changes of position stay.
+function driftFix(Q,L,W){
+  if(Q.length<50)return;const t0=Q[0].p.t,t1=Q[Q.length-1].p.t,step=240,half=180,K=[];
+  const q=(z,f)=>z[Math.floor(f*(z.length-1))];
+  for(let tc=t0;tc<=t1;tc+=step){const B=Q.filter(o=>o.p.mv&&Math.abs(o.p.t-tc)<=half&&o.px>-12&&o.px<W+12&&o.py>-12&&o.py<L+12);
+    if(B.length<150){K.push({t:tc,dx:null,dy:null});continue;}
+    const X=B.map(o=>o.px).sort((a,b)=>a-b),Y=B.map(o=>o.py).sort((a,b)=>a-b),fix=(lo,hi,size)=>hi-lo>size?((size-hi-lo)/2):lo<0?-lo:hi>size?size-hi:0;
+    K.push({t:tc,dx:fix(q(X,.03),q(X,.97),W),dy:fix(q(Y,.03),q(Y,.97),L)});}
+  // fill gaps from neighbours, then interpolate smoothly in time
+  let lastK=null;for(const k of K){if(k.dx==null&&lastK){k.dx=lastK.dx;k.dy=lastK.dy;}if(k.dx!=null)lastK=k;}
+  let nextK=null;for(let i=K.length-1;i>=0;i--){if(K[i].dx==null&&nextK){K[i].dx=nextK.dx;K[i].dy=nextK.dy;}if(K[i].dx!=null)nextK=K[i];}
+  if(!K.length||K[0].dx==null)return;
+  let j=0;for(const o of Q){const t=o.p.t;while(j<K.length-2&&K[j+1].t<t)j++;const A=K[j],B=K[Math.min(j+1,K.length-1)];
+    const u=B.t>A.t?Math.max(0,Math.min(1,(t-A.t)/(B.t-A.t))):0;o.px+=A.dx+(B.dx-A.dx)*u;o.py+=A.dy+(B.dy-A.dy)*u;}
 }
 function events(S,test,minDur){
   const out=[];let i0=-1;
@@ -133,5 +151,5 @@ function analysePoints(points,trim){
   let movOn=0,movAll=0;
   if(R){for(const p of sm.O)if(p.mv)movAll++;for(const s of R.S)if(s.mv)movOn++;}
   const activeMins=movOn*(sm.dt||0.2)/60;
-  if(R&&(fit.share>=0.5||(activeMins>=10&&movOn>=movAll*0.35)))R.mode='pitch';else R=buildRoute(sm);
+  if(R&&(R.share>=0.5||(activeMins>=10&&movOn>=movAll*0.35)))R.mode='pitch';else R=buildRoute(sm);
   return{sm,R,M:metrics(R)};}
