@@ -33,12 +33,12 @@ function withSummary(s){
 async function resummariseAll(){for(const s of sessions){if(s.points&&s.points.length){withSummary(s);await DB.put(s);}}await reload();}
 
 function renderList(){
-  bkStatus();
+  bkStatus();updSel();
   const L=$('list');
   if(!sessions.length){L.innerHTML=`<div class="empty"><p>No games yet. Tap the sync button on the Home screen after you play, or import a GPX or CSV.</p><button class="btn pri" id="goSample">Open a sample match</button></div>`;
     $('goSample').addEventListener('click',()=>{openSample();});return;}
   L.innerHTML=sessions.map(itemHtml).join('')+
-    `<p class="note" style="text-align:center">Version 13 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
+    `<p class="note" style="text-align:center">Version 14 · games are stored on this phone only. <button class="btn" id="goSample" style="min-height:36px;margin-left:6px">Sample</button></p>`;
   bindItems(L);
   $('goSample').addEventListener('click',openSample);
 }
@@ -46,8 +46,24 @@ function itemHtml(s){
     const sum=s.summary,pill=!s.points||!s.points.length?(s.noFix?'<span class="pill warn">No GPS fix</span>':'<span class="pill">Processing</span>'):'';
     const right=sum?`<span class="k num">${f2(dist(sum.dist))}<small>${distU()}</small></span>`:`<span class="k num">${s.end&&s.start?Math.round((s.end-s.start)/60):'–'}<small>min</small></span>`;
     const typ=sum&&sum.mode==='route'?'Route':sum&&sum.short?'Short session':s.type==='training'?'Training':'Match';
-    return`<button class="item" data-id="${esc(s.id)}"><span><b>${typ}</b>${pill}</span>${right}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}
-function bindItems(L){for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});}
+    const pill2=s.exclude?'<span class="pill off">Not counted</span>':'';
+    const sel=selecting?`<span class="chk" aria-hidden="true">${picked.has(s.id)?'✓':''}</span>`:right;
+    return`<button class="item" data-id="${esc(s.id)}"${selecting?` aria-pressed="${picked.has(s.id)}"`:''}><span><b>${typ}</b>${pill}${pill2}</span>${sel}<span class="m">${esc(dateStr(s.start))}${sum?' · '+Math.round(sum.mins)+' min · top '+f1(spd(sum.top))+' '+spdU():''}</span></button>`;}
+function bindItems(L){for(const b of L.querySelectorAll('.item'))b.addEventListener('click',()=>{
+  if(selecting&&L.id==='list'){const id=b.dataset.id;picked.has(id)?picked.delete(id):picked.add(id);renderList();return;}
+  current=sessions.find(s=>s.id===b.dataset.id);flip=!!current.flip;show('Report');});}
+/* select and delete several sessions */
+let selecting=false;const picked=new Set();
+function setSelecting(on){selecting=on;picked.clear();$('selBtn').textContent=on?'Done':'Select';renderList();}
+$('selBtn').addEventListener('click',()=>setSelecting(!selecting));
+$('selCancel').addEventListener('click',()=>setSelecting(false));
+let selArm=false;
+$('selDel').addEventListener('click',async()=>{if(!picked.size)return;
+  if(!selArm){selArm=true;$('selDel').textContent='Tap again to delete '+picked.size;setTimeout(()=>{selArm=false;updSel();},3000);return;}
+  selArm=false;const n=picked.size;for(const id of picked)await forget(id);await reload();setSelecting(false);toast('Deleted '+n+' session'+(n>1?'s':''));});
+function updSel(){$('selBar').hidden=!selecting;$('selN').textContent=picked.size+' selected';$('selDel').disabled=!picked.size;if(!selArm)$('selDel').textContent=picked.size?'Delete '+picked.size:'Delete';}
+// deleted sessions are remembered, so the next sync doesn't bring them back from the tracker
+async function forget(id){await DB.del(id);const d=new Set(LS.get('fm.deleted',[]));d.add(id);LS.set('fm.deleted',[...d]);if(current&&current.id===id)current=null;}
 function openSample(){openSampleData();current=sampleSess;flip=false;show('Report');}
 
 /* ---------- import ---------- */
@@ -97,7 +113,8 @@ $('bSync').addEventListener('click',async()=>{
     const why=dl.entries+' on tracker · '+kb+' KB received · '+all.filter(x=>x.points.length).length+' with GPS';
     if(dl.entries&&!all.length){bset('Download didn\'t start',why+'. Wake your tracker and try again.');$('bSync').textContent='Try again';return;}
     // only add sessions we don't already have with points
-    const found=all.filter(f=>{const old=sessions.find(x=>x.id==='b'+f.start);return!old||!(old.points&&old.points.length);});
+    const gone=new Set(LS.get('fm.deleted',[]));
+    const found=all.filter(f=>{if(gone.has('b'+f.start))return false;const old=sessions.find(x=>x.id==='b'+f.start);return!old||!(old.points&&old.points.length);});
     if(!found.length){bset('You\'re up to date','No new sessions ('+why+').');$('bSync').textContent='Sync again';}
     else{
       for(const f of found){const s=withSummary({id:'b'+f.start,source:'bee',fmt:'dm',start:f.start,end:f.end,num:f.num,noFix:f.noFix,type:'match',rpe:'',points:f.points,raw:f.packets.map(h=>({t:0,h})),created:Date.now()});
@@ -125,9 +142,10 @@ $('pSave').addEventListener('click',()=>saveRaw());
 function saveRaw(){const s=current,url=URL.createObjectURL(new Blob([rawText(s)],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=rawFileName(s);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
 let delArm=null;
 async function delCurrent(btn){if(delArm!==btn){delArm=btn;const t=btn.textContent;btn.textContent='Tap again to delete';setTimeout(()=>{if(delArm===btn){delArm=null;btn.textContent=t;}},3000);return;}
-  delArm=null;await DB.del(current.id);await reload();current=null;show('Matches');}
+  delArm=null;await forget(current.id);await reload();current=null;show('Matches');toast('Session deleted');}
 $('pDel').addEventListener('click',e=>delCurrent(e.currentTarget));
 $('bDelete').addEventListener('click',e=>{if(current&&current.source==='sample')return;delCurrent(e.currentTarget);});
+$('bDelTop').addEventListener('click',e=>{if(current&&current.source==='sample')return;delCurrent(e.currentTarget);});
 
 /* ---------- report ---------- */
 let R=null,M=null;
@@ -151,7 +169,7 @@ function renderReport(){
   document.querySelector('.pitchCard .seg').hidden=route;document.querySelector('.score').hidden=route;document.querySelector('.maxbar').hidden=route;document.querySelector('.radarWrap').hidden=route;$('bFlip').hidden=route;document.querySelector('.tagrow .seg').hidden=route;
   const d=new Date(R.start*1000);
   $('meta').textContent=d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})+' · '+Math.round(M.mins)+(R.mode==='route'?' min recorded':' min on the pitch');
-  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short&&s.id!==current.id);
+  const pool=current.source==='sample'?sampleHist:sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short&&!s.exclude&&s.id!==current.id);
   const others=pool.map(s=>ext(s.summary)),me=ext(current.summary),all=others.concat([me]);
   const avg=k=>others.length?others.reduce((a,x)=>a+x[k],0)/others.length:null,best=k=>Math.max(...all.map(x=>x[k]));
   const cmp=(k,v)=>{const a=avg(k);if(a==null||!a)return'';const p=(v/a-1)*100;return`<div class="c ${p>=3?'up':p<=-3?'dn':''}">${p>=0?'+':''}${Math.round(p)}% vs your average</div>`;};
@@ -174,7 +192,8 @@ function renderReport(){
   splits();zones();sprintTable();drawPitch();drawTl();
   const fl={pL:'L',pW:'W',tHsr:'hsr',tSpr:'spr',tSpr2:'spr2',tAcc:'acc'};for(const id in fl)$(id).value=thr[fl[id]];
   $('fitNote').textContent=current.summary.short&&R.mode!=='route'?'Under 10 minutes, so this doesn\'t count towards your card.':R.mode==='route'?'Not on a pitch, so the whole route is shown. Routes don\'t count towards your card.':Math.round(R.share*100)+'% of the track was on the pitch';
-  $('bDelete').hidden=current.source==='sample';
+  $('bDelete').hidden=current.source==='sample';$('bDelTop').hidden=current.source==='sample';
+  $('cntWrap').hidden=current.source==='sample'||R.mode==='route'||current.summary.short;$('cnt').checked=!current.exclude;
   setupTrim();
 }
 function radar(me,av,labels){
@@ -280,6 +299,7 @@ $('uMi').addEventListener('click',()=>{units='mi';savePrefs();renderReport();});
 $('uKm').addEventListener('click',()=>{units='km';savePrefs();renderReport();});
 $('tyM').addEventListener('click',async()=>{current.type='match';await persistCurrent();renderReport();});
 $('tyT').addEventListener('click',async()=>{current.type='training';await persistCurrent();renderReport();});
+$('cnt').addEventListener('change',async e=>{current.exclude=!e.target.checked;await persistCurrent();toast(current.exclude?'Left out of your stats':'Counted in your stats');renderReport();});
 $('rpe').addEventListener('change',async e=>{current.rpe=e.target.value;await persistCurrent();});
 $('bFlip').addEventListener('click',async()=>{flip=!flip;current.flip=flip;await persistCurrent();renderReport();});
 for(const b of document.querySelectorAll('[data-v]'))b.addEventListener('click',()=>{view=b.dataset.v;for(const x of document.querySelectorAll('[data-v]'))x.setAttribute('aria-pressed',x===b);drawPitch();});
@@ -300,7 +320,7 @@ async function ungz(file){const head=new Uint8Array(await file.slice(0,2).arrayB
 async function makeBackup(list,withCard){
   const data={app:'FootyMate',version:1,saved:new Date().toISOString(),
     card:withCard?card:undefined,
-    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,fmt:s.fmt,trim:s.trim,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
+    sessions:list.filter(s=>s.source!=='sample').map(s=>({id:s.id,source:s.source,fmt:s.fmt,trim:s.trim,exclude:s.exclude,name:s.name,start:s.start,end:s.end,num:s.num,noFix:s.noFix,type:s.type,rpe:s.rpe,flip:s.flip,created:s.created,
       pts:s.points&&s.points.length?packPts(s.points):null}))};
   return gz(JSON.stringify(data));
 }
@@ -317,7 +337,7 @@ $('bkAll').addEventListener('click',async()=>{const real=sessions.filter(s=>s.so
 $('bkIn').addEventListener('change',async e=>{const files=[...e.target.files];e.target.value='';let added=0,cardBack=false,bad=0;
   for(const f of files){try{const d=JSON.parse(await ungz(f));if(d.app!=='FootyMate'||!Array.isArray(d.sessions))throw 0;
     for(const x of d.sessions){const old=sessions.find(s=>s.id===x.id);if(old&&old.points&&old.points.length)continue;
-      const s={...x,points:x.pts?unpackPts(x.pts):[],raw:[]};delete s.pts;if(!fixFormat(s))withSummary(s);await DB.put(s);added++;}
+      const s={...x,points:x.pts?unpackPts(x.pts):[],raw:[]};delete s.pts;{const d=LS.get('fm.deleted',[]).filter(i=>i!==s.id);LS.set('fm.deleted',d);}if(!fixFormat(s))withSummary(s);await DB.put(s);added++;}
     if(d.card&&!card.name&&!card.photo){card={...card,...d.card};LS.set('fm.card',card);cardBack=true;}}
   catch(err){bad++;}}
   await reload();renderList();
@@ -336,7 +356,7 @@ const POS_W={ // weights for PAC, SPR, STA, AGI, PWR, EXP
 const POS_LAYOUT=[['','CF',''],['LW','SS','RW'],['LM','AM','RM'],['','CM',''],['','DM',''],['LB','CB','RB'],['','GK','']];
 function posRating(st,p){const w=POS_W[p]||POS_W.CM,k=['PAC','SPR','STA','AGI','PWR','EXP'];return Math.round(k.reduce((a,x,i)=>a+st[x]*w[i],0));}
 function ratings(list){
-  const r=list.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short).sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
+  const r=list.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short&&!s.exclude).sort((a,b)=>b.start-a.start),rec=r.slice(0,5).map(s=>s.summary);
   if(!rec.length)return null;
   const avg=f=>rec.reduce((a,x)=>a+f(x),0)/rec.length;
   const st={PAC:lin(Math.max(...rec.map(x=>x.top)),3.5,7.5,45,95),SPR:lin(avg(x=>x.spr/x.mins*10),0,3,40,95),STA:lin(avg(x=>x.wr),40,110,45,95),
@@ -362,7 +382,7 @@ function applyCardColours(){const el=$('pcard'),cc=cardColours(card.photo?card.b
   for(const k of['b1','b2','b3'])el.style.setProperty('--'+k,cc?cc[k]:'');el.style.setProperty('--ink2',cc?cc.ink:'');}
 function ensureCardColour(){if(!card.photo||card.bg)return;const img=new Image();img.onload=()=>{const S=200,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d');g.drawImage(img,0,0,S,S);card.bg=photoColour(g,S,card.cutout);LS.set('fm.card',card);applyCardColours();};img.src=card.photo;}
 function renderHome(){showBattery();
-  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
+  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short&&!s.exclude),isSamp=!real.length,R0=ratings(isSamp?sampleSet():real);
   const c=$('pcard');c.className='pcard '+(!R0?'none':R0.ovr>=75?'gold':R0.ovr>=65?'silver':'bronze');
   applyCardColours();ensureCardColour();$('pcOvr').textContent=R0?R0.ovr:'–';$('pcPos').textContent=card.pos||'CM';
   $('pcName').textContent=card.name||'Your name';
@@ -382,7 +402,7 @@ let edPos='CM',edStats=null;
 function drawPosGrid(){$('edPos').innerHTML=POS_LAYOUT.flat().map(p=>p?`<button type="button" role="radio" aria-checked="${p===edPos}" data-p="${p}">${p}${edStats?`<small>· ${posRating(edStats,p)}</small>`:''}</button>`:'<span></span>').join('');
   for(const b of $('edPos').querySelectorAll('button'))b.addEventListener('click',()=>{edPos=b.dataset.p;drawPosGrid();});}
 $('pcard').addEventListener('click',()=>{$('edName').value=card.name||'';edPos=card.pos||'CM';
-  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
+  const real=sessions.filter(s=>s.summary&&s.summary.mode!=='route'&&!s.summary.short&&!s.exclude),R0=ratings(real.length?real:sampleSet());edStats=R0?R0.st:null;drawPosGrid();$('editSheet').hidden=false;});
 $('editSheet').addEventListener('click',e=>{if(e.target.id==='editSheet')closeEdit();});
 function closeEdit(){card.name=$('edName').value.trim();card.pos=edPos;LS.set('fm.card',card);$('editSheet').hidden=true;renderHome();}
 $('edDone').addEventListener('click',closeEdit);
